@@ -167,11 +167,13 @@ function render(g, st) {
   firstRender = false;
 
   document.querySelectorAll("[data-mine]").forEach(el => el.onclick = () => {
-    if (!myTurn || pending) return;
+    if (!myTurn) { if (st.phase === "play" && !g.over) Duo.toast(`${Duo.them()}'s turn`); return; }
+    if (pending) return;
     const id = +el.dataset.mine; selMine = selMine === id ? null : id; render(Duo.state.game, Duo.state);
   });
   document.querySelectorAll("[data-theirs]").forEach(el => el.onclick = () => {
-    if (!myTurn || pending) return;
+    if (!myTurn) { if (st.phase === "play" && !g.over) Duo.toast(`${Duo.them()}'s turn`); return; }
+    if (pending) return;
     const id = +el.dataset.theirs; selTheirs = selTheirs === id ? null : id; render(Duo.state.game, Duo.state);
   });
   const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
