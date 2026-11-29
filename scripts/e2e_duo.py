@@ -11,6 +11,7 @@ OUT_DIR. Exits non-zero on the first failed check.
 """
 from __future__ import annotations
 
+import os
 import random
 import sys
 import time
@@ -24,6 +25,8 @@ OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "/tmp/duo-e2e")
 ENG_A = sys.argv[3] if len(sys.argv) > 3 else "chromium"
 ENG_B = sys.argv[4] if len(sys.argv) > 4 else "chromium"
 OUT.mkdir(parents=True, exist_ok=True)
+# Throwaway names so test games never touch a real pair's all-time tally.
+NAME_A, NAME_B = os.environ.get("E2E_NAMES", "testbot-a,testbot-b").split(",")
 PHONES = {"A": dict(viewport={"width": 412, "height": 915}, device_scale_factor=2, is_mobile=True, has_touch=True),
           "B": dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)}
 problems: list[str] = []
@@ -71,14 +74,14 @@ def layout_checks(page: Page, label: str) -> None:
 
 def lobby(pa: Page, pb: Page, slug: str) -> str:
     pa.goto(f"{BASE}/{slug}/")
-    pa.fill("#duo-name", "David")
+    pa.fill("#duo-name", NAME_A)
     shot(pa, f"{slug}-0-lobby")
     layout_checks(pa, f"{slug} lobby")
     pa.locator("#duo-new").tap()
     pa.wait_for_function("() => document.querySelector('#duo-wcode').textContent.length === 4")
     code = pa.inner_text("#duo-wcode")
     pb.goto(f"{BASE}/{slug}/?r={code}")
-    pb.fill("#duo-name", "Steph")
+    pb.fill("#duo-name", NAME_B)
     pb.locator("#duo-join").tap()
     pa.wait_for_function("() => Duo.state && Duo.state.players[1]")
     shot(pa, f"{slug}-1-waiting")
@@ -190,7 +193,7 @@ def play_to_end(pa: Page, pb: Page, slug: str, disrupt: bool) -> tuple[Page, Pag
             pb = ctx.new_page()
             pb.goto(f"{BASE}/{slug}/")  # bare URL: saved seat should auto-rejoin
             wait_phase(pb, "play")
-            check(st(pb)["players"][1]["name"] == "Steph", f"{slug}: rejoined wrong seat")
+            check(st(pb)["players"][1]["name"] == NAME_B, f"{slug}: rejoined wrong seat")
             pa.wait_for_function("() => document.querySelector('#duo-banner').classList.contains('hidden')", timeout=5000)
         if disrupt and moves == 5:
             pa.reload()
