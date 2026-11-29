@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1a1b26" />
+<title>lanterns</title>
+<link rel="stylesheet" href="/shared/tokyo-night.css" />
+<link rel="stylesheet" href="/shared/duo.css" />
+<style>
+  :root { --rose:#f7768e; --gold:#e0af68; --jade:#73daca; --iris:#7aa2f7; }
+  #ln { display:flex; flex-direction:column; gap:12px; }
+  .status { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; }
+  .status .score { text-align:center; }
+  .status .score b { font-size:34px; display:block; line-height:1; color:var(--yellow); }
+  .status .score span { color:var(--muted); font-size:12px; }
+  .meter { display:flex; gap:5px; align-items:center; font-size:12px; color:var(--muted); }
+  .meter.right { justify-content:flex-end; }
+  .flame { width:14px; height:20px; }
+  .wdot { width:11px; height:11px; border-radius:50%; background:var(--cyan); box-shadow:0 0 8px rgba(125,207,255,.6); }
+  .wdot.off { background:transparent; border:1.5px solid var(--line); box-shadow:none; }
+  .label { display:flex; justify-content:space-between; color:var(--muted); font-size:13px; margin-bottom:6px; }
+  .hand { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .lan { position:relative; aspect-ratio:4/5; border-radius:18px; border:2px solid var(--line);
+         background:var(--surface); display:flex; align-items:center; justify-content:center; cursor:pointer;
+         transition:transform .15s ease, border-color .15s, box-shadow .25s; min-height:72px; }
+  .lan svg.sym { width:46%; height:46%; }
+  .lan .q { font-size:28px; color:var(--line); font-weight:700; }
+  .lan.sel { transform:translateY(-5px); border-color:var(--text); box-shadow:0 8px 20px rgba(0,0,0,.4); }
+  .lan.hit { animation:glow 1.6s ease 2; }
+  .lan.fresh { animation:arrive .6s ease; }
+  @keyframes glow { 50% { box-shadow:0 0 0 3px var(--cyan), 0 0 22px rgba(125,207,255,.55); } }
+  @keyframes arrive { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+  .lan .know { position:absolute; left:6px; right:6px; bottom:5px; display:flex; justify-content:center; gap:3px;
+               align-items:center; min-height:12px; }
+  .lan .know i { width:8px; height:8px; border-radius:50%; display:block; }
+  .lan .know svg { width:11px; height:11px; }
+  .lan .badge { position:absolute; top:6px; left:7px; display:flex; gap:3px; align-items:center; }
+  .lan .badge i { width:9px; height:9px; border-radius:50%; display:block; border:1.5px solid var(--bg); }
+  .lan .badge svg { width:12px; height:12px; }
+  .river { text-align:center; color:var(--muted); font-size:14px; background:var(--surface-2); border-radius:14px;
+           padding:10px 12px; min-height:48px; display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; }
+  .river svg { width:18px; height:18px; vertical-align:middle; }
+  .river b { color:var(--text); }
+  .acts { display:grid; gap:10px; min-height:116px; align-content:start; }
+  .acts .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .acts .btn svg { width:20px; height:20px; }
+  .waiting { text-align:center; color:var(--muted); padding:18px 0; animation:breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity:.45; } }
+  .tip { text-align:center; color:var(--muted); font-size:14px; padding:6px 0; }
+  .final { color:var(--orange); text-align:center; font-size:14px; }
+  .res-big { font-size:56px; font-weight:700; text-align:center; color:var(--yellow); line-height:1; }
+</style>
+</head>
+<body>
+<div id="duo"></div>
+<script src="/shared/duo.js"></script>
+<script>
+const E = Duo.esc;
+const SYM = {
+  moon: '<path d="M15.5 3.2a9 9 0 1 0 5.3 14.6A7.2 7.2 0 0 1 15.5 3.2z"/>',
+  star: '<path d="M12 2.6l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/>',
+  leaf: '<path d="M4.5 19.5C4.5 10 10.5 4 20 4c0 9.5-6 15.5-15.5 15.5z"/><path d="M5 19L13.5 10.5" stroke="#1a1b26" stroke-width="1.6" fill="none" stroke-linecap="round"/>',
+  drop: '<path d="M12 2.8C8.3 8 6 11.2 6 14.6a6 6 0 0 0 12 0C18 11.2 15.7 8 12 2.8z"/>',
+};
+const svg = (s, colour, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" fill="${colour}">${SYM[s]}</svg>`;
+const cv = c => `var(--${c})`;
+const flame = on => `<svg class="flame" viewBox="0 0 14 20"><path d="M7 1C9 5 12 7.5 12 12a5 5 0 0 1-10 0C2 8.5 4.5 6.5 5 4c1 1.5 1.5 2.5 2-3z"
+  fill="${on ? "var(--orange)" : "none"}" stroke="${on ? "var(--orange)" : "var(--line)"}" stroke-width="1.4"/></svg>`;
+
+let selMine = null, selTheirs = null, pending = false, lastN = -1, seenIds = new Set(), firstRender = true;
+
+function glowStyle(colour) {
+  return `background:radial-gradient(circle at 50% 42%, color-mix(in srgb, ${cv(colour)} 32%, transparent), var(--surface) 72%);
+          border-color:color-mix(in srgb, ${cv(colour)} 45%, var(--line));`;
+}
+
+function knownOf(c) {
+  return { colour: c.maybe_c.length === 1 ? c.maybe_c[0] : null, symbol: c.maybe_s.length === 1 ? c.maybe_s[0] : null };
+}
+
+function myCard(c, g, hit, fresh) {
+  const k = g.over ? { colour: c.colour, symbol: c.symbol } : knownOf(c);
+  const style = k.colour ? glowStyle(k.colour) : "";
+  const face = k.symbol ? svg(k.symbol, k.colour ? cv(k.colour) : "var(--muted)", "sym")
+             : `<span class="q" style="${k.colour ? `color:${cv(k.colour)}` : ""}">?</span>`;
+  let know = "";
+  if (!g.over) {
+    if (!k.colour && c.maybe_c.length < 4) know += c.maybe_c.map(x => `<i style="background:${cv(x)}"></i>`).join("");
+    if (!k.symbol && c.maybe_s.length < 4) know += c.maybe_s.map(x => svg(x, "var(--muted)")).join("");
+  }
+  return `<div class="lan ${selMine === c.id ? "sel" : ""} ${hit ? "hit" : ""} ${fresh ? "fresh" : ""}" data-mine="${c.id}" style="${style}">
+    ${face}<div class="know">${know}</div></div>`;
+}
+
+function theirCard(c, hit, fresh) {
+  const k = knownOf(c);
+  const badge = (k.colour ? `<i style="background:${cv(k.colour)}"></i>` : "") + (k.symbol ? svg(k.symbol, "var(--text)") : "");
+  return `<div class="lan ${selTheirs === c.id ? "sel" : ""} ${hit ? "hit" : ""} ${fresh ? "fresh" : ""}" data-theirs="${c.id}" style="${glowStyle(c.colour)}">
+    ${svg(c.symbol, cv(c.colour), "sym")}<div class="badge">${badge}</div></div>`;
+}
+
+function lastLine(g, st) {
+  const L = g.last;
+  if (!L) return `<span>${g.turn === st.seat ? "you go first" : E(Duo.them()) + " goes first"}</span>`;
+  const who = L.by === st.seat ? "you" : E(Duo.them());
+  if (L.do === "whisper") {
+    const what = L.kind === "colour" ? `<i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${cv(L.value)}"></i> ${L.value}`
+                                     : `${svg(L.value, "var(--text)")} ${L.value}`;
+    const head = L.by === st.seat ? `you whispered to ${E(Duo.them())}:` : `${E(Duo.them())} whispered:`;
+    return `<span>${head}</span><span>${L.ids.length === 1 ? "this one is" : `these ${L.ids.length} are`}</span><b>${what}</b>`;
+  }
+  const show = L.cards.map(c => svg(c.symbol, cv(c.colour))).join("");
+  if (L.do === "letgo") return `<span>${who} let go of</span>${show}<span>· +1 whisper</span>`;
+  const p = L.points;
+  return `<span>${who} paired</span>${show}<b>${p === 3 ? "twins! +3" : p === 1 ? "+1" : "no match · a candle went out"}</b>`;
+}
+
+function render(g, st) {
+  pending = false;
+  const me = st.seat, myTurn = g.turn === me && st.phase === "play" && !g.over;
+  if (!myTurn) { selMine = selTheirs = null; }
+  if (selMine !== null && !g.mine.some(c => c.id === selMine)) selMine = null;
+  if (selTheirs !== null && !g.theirs.some(c => c.id === selTheirs)) selTheirs = null;
+  const newMove = g.last && g.last.n !== lastN;
+  if (newMove) lastN = g.last.n;
+  const hits = new Set(newMove && g.last.do === "whisper" ? g.last.ids : []);
+  const fresh = id => !firstRender && !seenIds.has(id);
+  const themName = E(Duo.them());
+
+  let acts;
+  if (g.over || st.phase !== "play") acts = "";
+  else if (!myTurn) acts = `<div class="waiting">${themName}'s turn…</div>`;
+  else if (selMine !== null && selTheirs !== null) {
+    acts = `<button class="btn primary" id="aPair">release the pair</button>
+            <button class="btn quiet" id="aClear">cancel</button>`;
+  } else if (selTheirs !== null) {
+    const c = g.theirs.find(x => x.id === selTheirs);
+    const n = key => g.theirs.filter(x => x[key] === c[key]).length;
+    const dis = g.whispers ? "" : "disabled";
+    acts = `<div class="tip">${g.whispers ? `whisper to ${themName} about this lantern` : "no whispers left · let one of yours go to earn one"}</div>
+      <div class="two"><button class="btn" ${dis} data-w="colour" data-v="${c.colour}"><i style="width:14px;height:14px;border-radius:50%;background:${cv(c.colour)};display:block"></i>${c.colour}${n("colour") > 1 ? ` ×${n("colour")}` : ""}</button>
+      <button class="btn" ${dis} data-w="symbol" data-v="${c.symbol}">${svg(c.symbol, "var(--text)")}${c.symbol}${n("symbol") > 1 ? ` ×${n("symbol")}` : ""}</button></div>
+      <div class="tip">…or tap one of <b>yours</b> to pair with it</div>`;
+  } else if (selMine !== null) {
+    acts = `<div class="tip">tap one of <b>${themName}'s</b> to pair with it</div>
+      <button class="btn" id="aLet" ${g.whispers >= g.max_whispers ? "" : ""}>let this one go${g.whispers < g.max_whispers ? " · +1 whisper" : ""}</button>`;
+  } else {
+    acts = `<div class="tip">tap one of yours and one of ${themName}'s that share a <b>colour</b> or <b>symbol</b> · or tap one of ${themName}'s to whisper about it</div>`;
+  }
+
+  document.getElementById("duo-game").innerHTML = `<div id="ln">
+    <div class="status">
+      <div class="meter">${Array.from({ length: g.max_candles }, (_, i) => flame(i < g.candles)).join("")}</div>
+      <div class="score"><b>${g.score}</b><span>${g.deck} in the deck</span></div>
+      <div class="meter right">${Array.from({ length: g.max_whispers }, (_, i) => `<span class="wdot ${i < g.whispers ? "" : "off"}"></span>`).join("")}</div>
+    </div>
+    <div><div class="label"><span>${themName}'s lanterns</span><span>you can see these</span></div>
+      <div class="hand">${g.theirs.map(c => theirCard(c, hits.has(c.id), fresh(c.id))).join("")}</div></div>
+    <div class="river">${lastLine(g, st)}</div>
+    <div><div class="label"><span>your lanterns</span><span>${g.over ? "revealed" : "only " + themName + " can see these"}</span></div>
+      <div class="hand">${g.mine.map(c => myCard(c, g, hits.has(c.id), fresh(c.id))).join("")}</div></div>
+    ${g.final_turns !== null && !g.over ? `<div class="final">the deck is empty · last turn${g.final_turns > 1 ? "s" : ""}!</div>` : ""}
+    <div class="acts">${acts}</div>
+  </div>`;
+  for (const c of [...g.mine, ...g.theirs]) seenIds.add(c.id);
+  firstRender = false;
+
+  document.querySelectorAll("[data-mine]").forEach(el => el.onclick = () => {
+    if (!myTurn || pending) return;
+    const id = +el.dataset.mine; selMine = selMine === id ? null : id; render(Duo.state.game, Duo.state);
+  });
+  document.querySelectorAll("[data-theirs]").forEach(el => el.onclick = () => {
+    if (!myTurn || pending) return;
+    const id = +el.dataset.theirs; selTheirs = selTheirs === id ? null : id; render(Duo.state.game, Duo.state);
+  });
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  on("aPair", () => go({ do: "pair", mine: selMine, theirs: selTheirs }));
+  on("aLet", () => go({ do: "letgo", mine: selMine }));
+  on("aClear", () => { selMine = selTheirs = null; render(Duo.state.game, Duo.state); });
+  document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => go({ do: "whisper", kind: b.dataset.w, value: b.dataset.v }));
+}
+
+function go(a) {
+  if (pending) return;
+  pending = true;
+  document.querySelectorAll("#ln .btn").forEach(b => b.disabled = true);
+  selMine = selTheirs = null;
+  if (!Duo.act(a)) { pending = false; render(Duo.state.game, Duo.state); }
+}
+
+function rating(s) {
+  return s >= 30 ? "the whole river is lit" : s >= 22 ? "a glowing night" : s >= 14 ? "a lovely night" : s >= 7 ? "a quiet night" : "a windy night";
+}
+
+Duo.init({
+  slug: "lanterns", title: "lanterns", tagline: "a quiet co-op for two · you see their lanterns, never your own",
+  againLabel: "Another night",
+  render,
+  onError: () => { pending = false; if (Duo.state && Duo.state.game) render(Duo.state.game, Duo.state); },
+  hint: (g, st) => (st.phase === "play" && !(st.tally && st.tally.games > 1) && g.moves < 6)
+    ? "Pair lanterns that share a colour or symbol (twins score 3). You can't see yours, so whisper hints. <b>No talking about cards!</b>" : "",
+  tally: (t, names) => `nights <b>${t.games}</b> · best <b>${t.best_score ?? 0}</b>`,
+  over: (g, res) => `<h2>${rating(res.score)}</h2><div class="res-big">${res.score}</div>
+    <div class="center muted">${res.pairs} pair${res.pairs === 1 ? "" : "s"} · ${res.twins} twin${res.twins === 1 ? "" : "s"}<br>${E(res.reason)}</div>`,
+  overDelay: 1600,
+});
+</script>
+</body>
+</html>
