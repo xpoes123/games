@@ -1,0 +1,22 @@
+/* Inlined Tokyo Night tokens: /shared/ lives outside the SW scope, keep this self-contained. */
+:root { color-scheme: dark; --bg:#1a1b26; --panel:#24283b; --border:#414868; --fg:#c0caf5;
+        --muted:#565f89; --accent:#7aa2f7; --good:#9ece6a; --bad:#f7768e; --warn:#e0af68; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin:0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--bg);
+       color:var(--fg); font-size:15px; line-height:1.5;
+       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+main { max-width:560px; margin:0 auto; padding:1.25rem 1rem 2rem; }
+h1 { font-size:1.2rem; font-weight:600; margin:0 0 1rem; display:flex; justify-content:space-between; align-items:baseline; }
+h1 a { color:var(--muted); font-size:.85rem; font-weight:400; text-decoration:none; }
+button { font:inherit; background:var(--panel); border:1px solid var(--border); color:var(--fg);
+         padding:.6rem .9rem; cursor:pointer; touch-action:manipulation; }
+button:active { border-color:var(--accent); color:var(--accent); }
+button:disabled { opacity:.35; }
+button.sel { border-color:var(--accent); color:var(--accent); }
+.row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+.muted { color:var(--muted); }
+.hidden { display:none !important; }
+ul.menu { list-style:none; padding:0; margin:0; display:grid; gap:.75rem; }
+ul.menu a { display:block; padding:1rem 1.25rem; background:var(--panel); border:1px solid var(--border);
+            color:var(--fg); text-decoration:none; }
+ul.menu .blurb { color:var(--muted); font-size:.85rem; }

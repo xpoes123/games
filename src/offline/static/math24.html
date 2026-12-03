@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>math 24</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #stats { color:var(--muted); text-align:center; }
+  #cards { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; margin:1.25rem 0; }
+  #cards button { font-size:2.2rem; font-weight:700; padding:1.4rem 0; }
+  #cards button.win { border-color:var(--good); color:var(--good); }
+  #ops { display:grid; grid-template-columns:repeat(4,1fr); gap:.5rem; }
+  #ops button { font-size:1.8rem; padding:.8rem 0; }
+  #ctl { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-top:.75rem; }
+  #msg { text-align:center; min-height:1.5em; margin-top:1rem; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>math 24 <a href="./">← menu</a></h1>
+  <div id="stats"></div>
+  <div id="cards"></div>
+  <div id="ops"></div>
+  <div id="ctl"><button id="undo">undo</button><button id="reset">reset</button><button id="skip">skip</button></div>
+  <div id="msg"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+// Exact rationals [num, den], den > 0 — floats would call 8/(3-8/3) ≠ 24.
+const gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
+const R = (n, d = 1) => { if (d < 0) { n = -n; d = -d; } const g = gcd(n, d) || 1; return [n / g, d / g]; };
+const OPS = {
+  "+": (a, b) => R(a[0] * b[1] + b[0] * a[1], a[1] * b[1]),
+  "−": (a, b) => R(a[0] * b[1] - b[0] * a[1], a[1] * b[1]),
+  "×": (a, b) => R(a[0] * b[0], a[1] * b[1]),
+  "÷": (a, b) => b[0] === 0 ? null : R(a[0] * b[1], a[1] * b[0]),
+};
+const is24 = r => r[0] === 24 && r[1] === 1;
+const fmt = r => r[1] === 1 ? `${r[0]}` : `${r[0]}/${r[1]}`;
+
+// Port of src/math24/game.py _solve: returns a worked expression or null.
+function solve(items) {
+  if (items.length === 1) return is24(items[0][0]) ? items[0][1] : null;
+  for (let i = 0; i < items.length; i++) for (let j = 0; j < items.length; j++) {
+    if (i === j) continue;
+    const rest = items.filter((_, k) => k !== i && k !== j);
+    const [a, ea] = items[i], [b, eb] = items[j];
+    for (const [op, f] of Object.entries(OPS)) {
+      const v = f(a, b); if (!v) continue;
+      const r = solve([...rest, [v, `(${ea}${op}${eb})`]]);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+function deal() {
+  for (;;) {
+    const nums = Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 9));
+    const sol = solve(nums.map(n => [R(n), `${n}`]));
+    if (sol) return { nums, sol: sol.slice(1, -1) };
+  }
+}
+
+let puz, cards, hist, pick = null, op = null, t0 = 0, done = false;
+let stats = store.get("m24.stats", { solved: 0, skipped: 0, streak: 0, best: null });
+
+function newPuzzle() {
+  puz = deal(); cards = puz.nums.map(n => R(n)); hist = []; pick = op = null; done = false;
+  t0 = Date.now(); $("msg").textContent = ""; render();
+}
+function render() {
+  $("cards").innerHTML = cards.map((c, i) => c
+    ? `<button data-i="${i}" class="${i === pick ? "sel" : ""} ${done ? "win" : ""}">${fmt(c)}</button>`
+    : `<span></span>`).join("");
+  $("ops").innerHTML = Object.keys(OPS).map(o =>
+    `<button data-o="${o}" class="${o === op ? "sel" : ""}" ${pick === null || done ? "disabled" : ""}>${o}</button>`).join("");
+  const best = stats.best ? ` · best ${(stats.best / 1000).toFixed(1)}s` : "";
+  $("stats").textContent = `solved ${stats.solved} · streak ${stats.streak}${best}`;
+}
+$("cards").onclick = e => {
+  const i = e.target.dataset.i; if (i === undefined || done) return;
+  const idx = +i;
+  if (pick === null || op === null || idx === pick) { pick = idx === pick ? null : idx; op = null; return render(); }
+  const v = OPS[op](cards[pick], cards[idx]);
+  if (!v) { $("msg").textContent = "can't divide by zero"; op = null; return render(); }
+  hist.push(cards.slice());
+  cards[idx] = v; cards[pick] = null; pick = idx; op = null;
+  if (cards.filter(Boolean).length === 1) finish(v);
+  render();
+};
+$("ops").onclick = e => { if (e.target.dataset.o) { op = e.target.dataset.o; render(); } };
+$("undo").onclick = () => { if (hist.length && !done) { cards = hist.pop(); pick = op = null; $("msg").textContent = ""; render(); } };
+$("reset").onclick = () => { if (!done) { cards = puz.nums.map(n => R(n)); hist = []; pick = op = null; $("msg").textContent = ""; render(); } };
+$("skip").onclick = () => {
+  if (done) return newPuzzle();
+  stats.skipped++; stats.streak = 0; store.set("m24.stats", stats);
+  done = true; $("msg").textContent = `${puz.sol} — tap skip for next`; render();
+};
+
+function finish(v) {
+  if (!is24(v)) { $("msg").textContent = `that's ${fmt(v)} — undo or reset`; return; }
+  const ms = Date.now() - t0;
+  done = true; pick = null;
+  stats.solved++; stats.streak++;
+  if (!stats.best || ms < stats.best) stats.best = ms;
+  store.set("m24.stats", stats);
+  $("msg").textContent = `24 in ${(ms / 1000).toFixed(1)}s`;
+  setTimeout(newPuzzle, 900);
+}
+newPuzzle();
+</script>
+</body>
+</html>

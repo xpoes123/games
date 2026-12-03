@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>games offline</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<main>
+  <h1>games offline <a href="/">online games →</a></h1>
+  <ul class="menu">
+    <li><a href="zetamac.html">zetamac<div class="blurb">arithmetic speed drill</div></a></li>
+    <li><a href="math24.html">math 24<div class="blurb">combine four numbers into 24</div></a></li>
+  </ul>
+  <p class="muted" id="sw">checking offline cache…</p>
+  <p class="muted" id="install"></p>
+</main>
+<script>
+  const sw = document.getElementById("sw");
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready)
+      .then(() => { sw.textContent = "ready offline"; })
+      .catch(e => { sw.textContent = "offline cache failed: " + e.message; });
+  } else sw.textContent = "this browser can't cache for offline";
+  if (!navigator.standalone && !matchMedia("(display-mode: standalone)").matches)
+    document.getElementById("install").textContent = "iPhone: Share → Add to Home Screen.";
+</script>
+</body>
+</html>
