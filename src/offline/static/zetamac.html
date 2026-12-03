@@ -13,8 +13,10 @@
   #timer { text-align:center; color:var(--muted); font-size:1.1rem; }
   #problem { text-align:center; font-size:2.8rem; font-weight:700; margin:1rem 0 .25rem; min-height:4rem; }
   #answer { text-align:center; font-size:2.2rem; min-height:3.2rem; border-bottom:1px solid var(--border); margin:0 2rem 1rem; }
-  #pad { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; }
-  #pad button { font-size:1.6rem; padding:1rem 0; }
+  #pad { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; touch-action:none;
+         user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  #pad button { font-size:1.6rem; padding:1.1rem 0; pointer-events:none; }
+  #pad button.down { background:var(--border); }
   .opt { margin:.75rem 0; }
   #result { text-align:center; font-size:1.4rem; margin:1rem 0; }
 </style>
@@ -89,8 +91,23 @@ function key(k) {
   if (+typed === answer && typed !== "") { score++; next(); }
 }
 $("pad").innerHTML = ["7","8","9","4","5","6","1","2","3","C","0","⌫"].map(k => `<button>${k}</button>`).join("");
-// pointerdown, not click: no 300ms delay / double-tap-zoom eating fast taps
-$("pad").addEventListener("pointerdown", e => { if (e.target.tagName === "BUTTON") { e.preventDefault(); key(e.target.textContent); } });
+const keys = [...$("pad").children];
+// Hit-test by nearest key center so taps in the gaps still count, and handle
+// every touch in changedTouches so fast two-thumb input isn't dropped.
+function press(x, y) {
+  let best = null, bd = Infinity;
+  for (const b of keys) {
+    const r = b.getBoundingClientRect(), d = (x - r.x - r.width / 2) ** 2 + (y - r.y - r.height / 2) ** 2;
+    if (d < bd) { bd = d; best = b; }
+  }
+  best.classList.add("down"); setTimeout(() => best.classList.remove("down"), 80);
+  key(best.textContent);
+}
+$("pad").addEventListener("touchstart", e => {
+  e.preventDefault();  // also suppresses the emulated mouse events, so no double fire
+  for (const t of e.changedTouches) press(t.clientX, t.clientY);
+}, { passive: false });
+$("pad").addEventListener("mousedown", e => { e.preventDefault(); press(e.clientX, e.clientY); });
 addEventListener("keydown", e => {
   if (/^[0-9]$/.test(e.key)) key(e.key);
   else if (e.key === "Backspace") key("⌫");
