@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1a1b26" />
+<title>halfsies</title>
+<link rel="stylesheet" href="/shared/tokyo-night.css" />
+<link rel="stylesheet" href="/shared/duo.css" />
+<style>
+  #hs { display:flex; flex-direction:column; gap:14px; }
+  .topline { display:flex; justify-content:space-between; color:var(--muted); font-size:14px; }
+  .topline b { color:var(--text); }
+  .pips { display:flex; gap:6px; justify-content:center; }
+  .pips i { width:10px; height:10px; border-radius:50%; background:var(--line); }
+  .pips i.done { background:var(--muted); } .pips i.now { background:var(--yellow); }
+  .chest { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; margin-top:4px; }
+  .half { border-radius:20px; padding:16px 8px 12px; text-align:center; border:2px solid var(--line);
+          background:var(--surface); }
+  .half .v { font-size:64px; font-weight:700; line-height:1; display:block; transition:color .3s; }
+  .half .l { color:var(--muted); font-size:13px; }
+  .half.mine { border-color:rgba(122,162,247,.55); } .half.mine .v { color:var(--blue); }
+  .half.theirs .v { color:var(--purple); }
+  .half.theirs.hidden-v .v { color:var(--line); }
+  .half.flip { animation:flip .5s ease; }
+  @keyframes flip { 0% { transform:rotateY(90deg); } 100% { transform:none; } }
+  .plus { font-size:28px; color:var(--muted); }
+  .worth { text-align:center; color:var(--muted); font-size:15px; min-height:1.4em; }
+  .worth b { color:var(--yellow); font-size:20px; }
+  .price { text-align:center; background:var(--surface-2); border-radius:16px; padding:12px; }
+  .price .p { font-size:40px; font-weight:700; color:var(--yellow); line-height:1.1; }
+  .price .who { color:var(--muted); font-size:14px; }
+  .bids { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .bids .btn { flex-direction:column; gap:2px; min-height:68px; }
+  .bids .btn small { font-size:12px; font-weight:500; color:var(--muted); }
+  .bids .btn.primary small { color:rgba(26,27,38,.75); }
+  .letgo { color:var(--yellow); border-color:rgba(224,175,104,.45); }
+  .letgo small { font-weight:500; font-size:13px; color:var(--muted); margin-left:6px; }
+  .waiting { text-align:center; color:var(--muted); padding:22px 0; animation:breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity:.45; } }
+  .outcome { text-align:center; background:var(--surface-2); border-radius:16px; padding:14px; line-height:1.6; }
+  .outcome .gain { font-size:22px; font-weight:700; }
+  .hist { display:grid; gap:4px; font-size:13px; color:var(--muted); }
+  .hist div { display:flex; justify-content:space-between; }
+  .res-big { font-size:44px; font-weight:700; text-align:center; }
+  .bidlog { text-align:center; color:var(--muted); font-size:13px; min-height:1.2em; }
+</style>
+</head>
+<body>
+<div id="duo"></div>
+<script src="/shared/duo.js"></script>
+<script>
+const E = Duo.esc;
+let pending = false, lastResolvedRound = 0;
+
+function adv(mine, q) {
+  // Buying at q beats letting them buy at q exactly when their half > 2q - mine.
+  const need = 2 * q - mine + 1;
+  if (need <= 1) return "safe buy";
+  if (need > 9) return "pure bluff";
+  return `good if theirs ≥ ${need}`;
+}
+
+function render(g, st) {
+  pending = false;
+  const me = st.seat, them = 1 - me, themName = E(Duo.them());
+  const myTurn = g.turn === me && !g.resolved && st.phase === "play";
+  const res = g.resolved;
+  const flip = res && res.round !== lastResolvedRound;
+  if (res) lastResolvedRound = res.round;
+  let pips = "";
+  for (let r = 1; r <= g.rounds; r++) pips += `<i class="${r < g.round || (r === g.round && res) ? "done" : r === g.round ? "now" : ""}"></i>`;
+
+  let action = "";
+  if (res) {
+    const iBought = res.buyer === me;
+    action = `<div class="outcome">
+        worth <b style="color:var(--yellow)">${res.worth}</b> · ${iBought ? "you" : themName} bought it for <b>${res.price}</b><br>
+        <span class="gain" style="color:var(--blue)">you +${res.gain[me]}</span>
+        <span class="muted"> · </span>
+        <span class="gain" style="color:var(--purple)">${themName} +${res.gain[them]}</span>
+      </div>
+      <button class="btn primary" id="next">${g.last_round ? "see the results" : "next treasure"}</button>`;
+  } else if (myTurn) {
+    const p = g.price;
+    const opts = [1, 2, 3].map(d => p + d).filter(q => q <= g.max_price);
+    action = `<div class="bids">${opts.map((q, i) =>
+        `<button class="btn ${i === 0 && !g.high ? "primary" : ""}" data-bid="${q}">${g.high === null ? "open" : "raise"} ${q}<small>${adv(g.mine, q)}</small></button>`).join("")}</div>
+      ${g.high !== null ? `<button class="btn letgo" id="letgo">let ${themName} have it<small>you pocket ${p}</small></button>` : ""}`;
+  } else {
+    action = `<div class="waiting">${themName} is deciding…</div>`;
+  }
+
+  const bidlog = g.bids.map(b => `${b.seat === me ? "you" : themName} ${b.amount}`).join(" → ");
+  const hist = g.history.slice().reverse().filter(h => !res || h.round !== res.round).map(h =>
+    `<div><span>round ${h.round}: ${h.halves[me]} + ${h.halves[them]} = ${h.worth}</span><span>${h.buyer === me ? "you" : themName} paid ${h.price}</span></div>`).join("");
+
+  document.getElementById("duo-game").innerHTML = `<div id="hs">
+    <div class="topline"><span>you <b>${g.scores[me]}</b></span><div class="pips">${pips}</div><span>${themName} <b>${g.scores[them]}</b></span></div>
+    <div class="chest">
+      <div class="half mine"><span class="l">your half</span><span class="v">${g.mine}</span></div>
+      <div class="plus">+</div>
+      <div class="half theirs ${res ? (flip ? "flip" : "") : "hidden-v"}"><span class="l">${themName}'s half</span><span class="v">${res ? g.theirs : "?"}</span></div>
+    </div>
+    <div class="worth">${res ? `treasure worth <b>${res.worth}</b>` : `worth somewhere from <b>${g.mine + 1}</b> to <b>${g.mine + 9}</b>`}</div>
+    ${res ? "" : `<div class="price"><div class="p">${g.high === null ? "–" : g.price}</div>
+      <div class="who">${g.high === null ? `${g.opener === me ? "you open" : themName + " opens"} the bidding` : `${g.high === me ? "your" : themName + "'s"} bid`}</div></div>
+      <div class="bidlog">${bidlog}</div>`}
+    ${action}
+    ${hist ? `<div class="hist">${hist}</div>` : ""}
+  </div>`;
+
+  document.querySelectorAll("[data-bid]").forEach(b => b.onclick = () => go({ do: "bid", amount: +b.dataset.bid }));
+  const lg = document.getElementById("letgo"); if (lg) lg.onclick = () => go({ do: "letgo" });
+  const nx = document.getElementById("next"); if (nx) nx.onclick = () => go({ do: "next" });
+}
+
+function go(a) {
+  if (pending) return;
+  pending = true;
+  document.querySelectorAll("#hs .btn").forEach(b => b.disabled = true);
+  if (!Duo.act(a)) { pending = false; document.querySelectorAll("#hs .btn").forEach(b => b.disabled = false); }
+}
+
+Duo.init({
+  slug: "halfsies", title: "halfsies", tagline: "you each know half of what the treasure is worth",
+  render,
+  onError: () => { pending = false; if (Duo.state && Duo.state.game) render(Duo.state.game, Duo.state); },
+  hint: (g, st) => {
+    if (st.phase !== "play" || (st.tally && st.tally.games > 1 && g.round > 1)) return "";
+    return g.round === 1 && !g.resolved
+      ? "Treasure = your half + their half. Raise to buy it, or let them have it and <b>pocket the price</b>."
+      : "Your bids give away your half. Bluff them into overpaying.";
+  },
+  over: (g, res, st) => {
+    const me = g.scores[st.seat], them = g.scores[1 - st.seat];
+    const head = res.winner === null ? "dead even!" : res.winner === st.seat ? "you win" : `${E(Duo.them())} wins`;
+    return `<h2>${head}</h2><div class="res-big"><span style="color:var(--blue)">${me}</span>
+      <span class="muted">–</span> <span style="color:var(--purple)">${them}</span></div>`;
+  },
+  overDelay: 300,
+});
+</script>
+</body>
+</html>

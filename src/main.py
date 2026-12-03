@@ -14,6 +14,9 @@ from src.bridge.app import app as bridge_app
 from src.chess import persistence as chess_persistence
 from src.chess.app import app as chess_app
 from src.ers.app import app as ers_app
+from src.evens.app import app as evens_app
+from src.halfsies.app import app as halfsies_app
+from src.lanterns.app import app as lanterns_app
 from src.math24.app import app as math24_app
 from src.zetamac.app import app as zetamac_app
 from src.config import settings
@@ -78,6 +81,18 @@ LANDING_HTML = """<!doctype html>
     <div id="auth"></div>
     <h1>games</h1>
     <ul>
+      <li><a href="/evens/">
+        <div class="name">evens</div>
+        <div class="blurb">2-player race: grab cards until every colour pairs up</div>
+      </a></li>
+      <li><a href="/halfsies/">
+        <div class="name">halfsies</div>
+        <div class="blurb">2-player auction where you each know half the treasure</div>
+      </a></li>
+      <li><a href="/lanterns/">
+        <div class="name">lanterns</div>
+        <div class="blurb">2-player co-op: see their lanterns, never your own</div>
+      </a></li>
       <li><a href="/bridge/">
         <div class="name">bridge variant</div>
         <div class="blurb">4-player trick taker with asymmetric partnership</div>
@@ -147,6 +162,11 @@ async def offline_slash() -> RedirectResponse:
     return RedirectResponse("/offline/", status_code=307)
 
 
+for _slug in ("evens", "halfsies", "lanterns"):
+    app.add_api_route(f"/{_slug}", lambda _s=_slug: RedirectResponse(f"/{_s}/", status_code=307),
+                      include_in_schema=False)
+
+
 @app.get("/zetamac")
 async def zetamac_slash() -> RedirectResponse:
     return RedirectResponse("/zetamac/", status_code=307)
@@ -162,6 +182,9 @@ app.mount("/shared", StaticFiles(directory=SHARED_DIR), name="shared")
 app.mount("/bridge", bridge_app)
 app.mount("/chess", chess_app)
 app.mount("/ers", ers_app)
+app.mount("/evens", evens_app)
+app.mount("/halfsies", halfsies_app)
+app.mount("/lanterns", lanterns_app)
 app.mount("/math24", math24_app)
 app.mount("/zetamac", zetamac_app)
 # Installable offline PWA: pure static, games run client-side (no WS).

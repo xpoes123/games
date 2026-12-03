@@ -181,3 +181,31 @@ def profile(guest_id: str, game: str | None = None) -> dict:
     return stats.get(target_owner, {
         "owner": target_owner, "wins": 0, "games": 0, "hardest": None, "fastest_win": None,
     })
+
+
+def head_to_head(game: str, a: str, b: str) -> dict:
+    """All-time tally between two named players for a 2-player game.
+
+    Keyed on display names (case-insensitive) rather than guest ids so the
+    tally survives switching phones/browsers. Each finished game writes one row
+    per player, so counting only `a`'s rows (opponent `b`) counts each game once.
+    """
+    a_l, b_l = a.strip().lower(), b.strip().lower()
+    with _cur() as c:
+        rows = c.execute(
+            "SELECT lower(name) AS n, won, duration_s, score FROM games "
+            "WHERE game=? AND lower(name) IN (?,?) AND lower(opponent) IN (?,?) "
+            "AND lower(name) != lower(opponent)",
+            (game, a_l, b_l, a_l, b_l),
+        ).fetchall()
+    mine = [r for r in rows if r["n"] == a_l]
+    theirs = [r for r in rows if r["n"] == b_l]
+    times = [r["duration_s"] for r in mine if r["won"] and r["duration_s"]]
+    scores = [r["score"] for r in mine if r["score"] is not None]
+    return {
+        "games": len(mine),
+        "best_score": max(scores) if scores else None,
+        "a_wins": sum(r["won"] for r in mine),
+        "b_wins": sum(r["won"] for r in theirs),
+        "best_time": min(times) if times else None,
+    }
