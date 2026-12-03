@@ -20,7 +20,7 @@ import asyncio
 import json
 import logging
 import random
-import string
+import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,7 +56,7 @@ class Room:
 
 
 def _token() -> str:
-    return "".join(random.choices(string.ascii_letters + string.digits, k=20))
+    return secrets.token_urlsafe(16)  # seat-reclaim credential: must be unguessable
 
 
 def make_app(slug: str, title: str, game_cls, static_dir: Path) -> FastAPI:
