@@ -113,6 +113,10 @@ LANDING_HTML = """<!doctype html>
         <div class="name">zetamac race</div>
         <div class="blurb">90s head-to-head arithmetic speed drill</div>
       </a></li>
+      <li><a href="/offline/">
+        <div class="name">offline (subway mode)</div>
+        <div class="blurb">solo zetamac + math 24; add to home screen, works with no signal</div>
+      </a></li>
     </ul>
   </main>
   <script>
@@ -153,6 +157,11 @@ async def math24_slash() -> RedirectResponse:
     return RedirectResponse("/math24/", status_code=307)
 
 
+@app.get("/offline")
+async def offline_slash() -> RedirectResponse:
+    return RedirectResponse("/offline/", status_code=307)
+
+
 for _slug in ("evens", "halfsies", "lanterns"):
     app.add_api_route(f"/{_slug}", lambda _s=_slug: RedirectResponse(f"/{_s}/", status_code=307),
                       include_in_schema=False)
@@ -178,6 +187,8 @@ app.mount("/halfsies", halfsies_app)
 app.mount("/lanterns", lanterns_app)
 app.mount("/math24", math24_app)
 app.mount("/zetamac", zetamac_app)
+# Installable offline PWA: pure static, games run client-side (no WS).
+app.mount("/offline", StaticFiles(directory=Path(__file__).parent / "offline" / "static", html=True), name="offline")
 
 
 def main() -> None:

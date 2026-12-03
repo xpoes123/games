@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>zetamac</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #timer { text-align:center; color:var(--muted); font-size:1.1rem; }
+  #problem { text-align:center; font-size:2.8rem; font-weight:700; margin:1rem 0 .25rem; min-height:4rem; }
+  #answer { text-align:center; font-size:2.2rem; min-height:3.2rem; border-bottom:1px solid var(--border); margin:0 2rem 1rem; }
+  #pad { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; }
+  #pad button { font-size:1.6rem; padding:1rem 0; }
+  .opt { margin:.75rem 0; }
+  #result { text-align:center; font-size:1.4rem; margin:1rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>zetamac <a href="./">← menu</a></h1>
+
+  <div id="setup">
+    <div class="opt row"><span class="muted">time</span><span id="durs" class="row"></span></div>
+    <div class="opt row"><span class="muted">ops</span><span id="ops" class="row"></span></div>
+    <p class="muted">+ 2–100 · × 2–12 by 2–100 · − ÷ are inverses</p>
+    <button id="start" style="width:100%;padding:1rem">start</button>
+    <p id="best" class="muted"></p>
+  </div>
+
+  <div id="play" class="hidden">
+    <div id="timer"></div>
+    <div id="problem"></div>
+    <div id="answer"></div>
+    <div id="pad"></div>
+  </div>
+
+  <div id="done" class="hidden">
+    <div id="result"></div>
+    <button id="again" style="width:100%;padding:1rem">again</button>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const OPS = { add: "+", sub: "−", mul: "×", div: "÷" };
+const store = {  // localStorage can throw in private mode; a lost best score is fine
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+let cfg = store.get("zm.cfg", { dur: 120, ops: ["add", "sub", "mul", "div"] });
+let score = 0, answer = 0, typed = "", endAt = 0, tick = null;
+
+const ri = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+function problem() {  // mirrors src/zetamac/app.py _problem with DEFAULT_CFG
+  const kind = cfg.ops[Math.floor(Math.random() * cfg.ops.length)];
+  if (kind === "add" || kind === "sub") {
+    const a = ri(2, 100), b = ri(2, 100);
+    return kind === "add" ? [`${a} + ${b}`, a + b] : [`${a + b} − ${b}`, a];
+  }
+  const a = ri(2, 12), b = ri(2, 100);
+  return kind === "mul" ? [`${a} × ${b}`, a * b] : [`${a * b} ÷ ${b}`, a];
+}
+const cfgKey = () => `zm.best.${cfg.dur}.${[...cfg.ops].sort().join("")}`;
+
+function renderSetup() {
+  $("durs").innerHTML = [30, 60, 120].map(d =>
+    `<button data-d="${d}" class="${d === cfg.dur ? "sel" : ""}">${d}s</button>`).join("");
+  $("ops").innerHTML = Object.entries(OPS).map(([k, s]) =>
+    `<button data-o="${k}" class="${cfg.ops.includes(k) ? "sel" : ""}">${s}</button>`).join("");
+  $("best").textContent = `best: ${store.get(cfgKey(), 0)}`;
+}
+$("durs").onclick = e => { if (e.target.dataset.d) { cfg.dur = +e.target.dataset.d; store.set("zm.cfg", cfg); renderSetup(); } };
+$("ops").onclick = e => {
+  const o = e.target.dataset.o; if (!o) return;
+  const next = cfg.ops.includes(o) ? cfg.ops.filter(x => x !== o) : [...cfg.ops, o];
+  if (next.length) { cfg.ops = next; store.set("zm.cfg", cfg); renderSetup(); }
+};
+
+function next() { const [q, a] = problem(); answer = a; typed = ""; $("problem").textContent = q; $("answer").textContent = ""; }
+function key(k) {
+  if (!tick) return;
+  if (k === "⌫") typed = typed.slice(0, -1);
+  else if (k === "C") typed = "";
+  else if (typed.length < 6) typed += k;
+  $("answer").textContent = typed;
+  if (+typed === answer && typed !== "") { score++; next(); }
+}
+$("pad").innerHTML = ["7","8","9","4","5","6","1","2","3","C","0","⌫"].map(k => `<button>${k}</button>`).join("");
+// pointerdown, not click: no 300ms delay / double-tap-zoom eating fast taps
+$("pad").addEventListener("pointerdown", e => { if (e.target.tagName === "BUTTON") { e.preventDefault(); key(e.target.textContent); } });
+addEventListener("keydown", e => {
+  if (/^[0-9]$/.test(e.key)) key(e.key);
+  else if (e.key === "Backspace") key("⌫");
+});
+
+function show(id) { for (const s of ["setup", "play", "done"]) $(s).classList.toggle("hidden", s !== id); }
+function start() {
+  score = 0; endAt = Date.now() + cfg.dur * 1000; show("play"); next();
+  const upd = () => {
+    const left = Math.ceil((endAt - Date.now()) / 1000);
+    $("timer").textContent = `${left}s · ${score}`;
+    if (left <= 0) finish();
+  };
+  tick = setInterval(upd, 100); upd();
+}
+function finish() {
+  clearInterval(tick); tick = null;
+  const best = store.get(cfgKey(), 0);
+  if (score > best) store.set(cfgKey(), score);
+  const hist = store.get("zm.history", []);
+  hist.push({ t: Date.now(), dur: cfg.dur, ops: cfg.ops, score });
+  store.set("zm.history", hist.slice(-500));
+  $("result").textContent = score > best ? `${score} — new best` : `${score} (best ${best})`;
+  show("done");
+}
+$("start").onclick = start;
+$("again").onclick = () => { renderSetup(); show("setup"); };
+renderSetup();
+</script>
+</body>
+</html>
