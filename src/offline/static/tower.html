@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>tower</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  canvas { display:block; width:100%; height:75vh; background:var(--panel); border:1px solid var(--border);
+           touch-action:none; user-select:none; -webkit-user-select:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>tower <a href="./">← menu</a></h1>
+  <canvas id="c"></canvas>
+  <p class="muted" style="font-size:.8rem">tap to drop. overhang gets cut. land it clean three times in a row and it grows back.</p>
+</main>
+<script>
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+const COLORS = ["#7aa2f7", "#bb9af7", "#7dcfff", "#9ece6a", "#e0af68", "#f7768e"];
+const BH = 22, PERFECT = 4;
+let W, H, stack, cur, debris, cam, streak, over, best = store.get("tower.best", 0), flash = 0;
+
+function size() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+}
+function reset() {
+  const w = W * .6;
+  stack = [{ x: (W - w) / 2, w }]; debris = []; cam = 0; streak = 0; over = false;
+  spawn();
+}
+function spawn() {
+  const top = stack[stack.length - 1], left = stack.length % 2;
+  cur = { x: left ? -top.w : W, w: top.w, dir: left ? 1 : -1 };
+}
+function drop() {
+  if (over) return reset();
+  const top = stack[stack.length - 1];
+  if (Math.abs(cur.x - top.x) < PERFECT) {
+    cur.x = top.x; streak++; flash = 1;
+    if (streak >= 3) { const grow = Math.min(8, W * .6 - cur.w); cur.x -= grow / 2; cur.w += grow; }
+  } else {
+    streak = 0;
+    const l = Math.max(cur.x, top.x), r = Math.min(cur.x + cur.w, top.x + top.w);
+    if (r <= l) { debris.push({ ...cur, y: stack.length, vy: 0 }); over = true;
+      if (stack.length - 1 > best) { best = stack.length - 1; store.set("tower.best", best); } return; }
+    const cutX = cur.x < l ? cur.x : r, cutW = cur.w - (r - l);
+    debris.push({ x: cutX, w: cutW, y: stack.length, vy: 0 });
+    cur.x = l; cur.w = r - l;
+  }
+  stack.push({ x: cur.x, w: cur.w });
+  spawn();
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (!over) {
+    cur.x += cur.dir * (140 + 7 * stack.length) * dt;
+    if (cur.x + cur.w > W + 40 && cur.dir > 0) cur.dir = -1;
+    if (cur.x < -40 && cur.dir < 0) cur.dir = 1;
+  }
+  cam += (Math.max(0, stack.length * BH - H * .55) - cam) * Math.min(1, dt * 6);
+  flash = Math.max(0, flash - dt * 3);
+  g.clearRect(0, 0, W, H);
+  const yOf = i => H - (i + 1) * BH + cam;
+  stack.forEach((b, i) => { g.fillStyle = COLORS[i % COLORS.length]; g.fillRect(b.x, yOf(i), b.w, BH - 1); });
+  if (!over) { g.fillStyle = COLORS[stack.length % COLORS.length]; g.fillRect(cur.x, yOf(stack.length), cur.w, BH - 1); }
+  g.fillStyle = "#565f89";
+  for (const d of debris) { d.vy += 30 * dt; d.y -= d.vy * dt; g.fillRect(d.x, yOf(d.y), d.w, BH - 1); }
+  debris = debris.filter(d => yOf(d.y) < H + 50);
+  g.fillStyle = "#c0caf5"; g.font = "600 28px ui-monospace, monospace"; g.textAlign = "center";
+  g.fillText(stack.length - 1, W / 2, 40);
+  g.font = "13px ui-monospace, monospace"; g.fillStyle = "#565f89";
+  g.fillText(`best ${best}${streak >= 2 ? ` · clean ×${streak}` : ""}`, W / 2, 60);
+  if (flash) { g.globalAlpha = flash; g.fillStyle = "#9ece6a"; g.fillText("clean", W / 2, 80); g.globalAlpha = 1; }
+  if (over) { g.fillStyle = "#c0caf5"; g.fillText("tap to restart", W / 2, H / 2); }
+  requestAnimationFrame(frame);
+}
+cv.addEventListener("pointerdown", e => { e.preventDefault(); drop(); });
+addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); drop(); } });
+addEventListener("resize", () => { size(); });
+size(); reset(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
