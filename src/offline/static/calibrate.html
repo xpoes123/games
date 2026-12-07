@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>calibrate</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #stats { color:var(--muted); text-align:center; }
+  #q { font-size:1.15rem; margin:1.25rem 0 .25rem; min-height:3.5em; }
+  #unit { color:var(--muted); margin-bottom:1rem; }
+  .in { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; }
+  .in label { color:var(--muted); font-size:.8rem; }
+  input { font:inherit; font-size:1.3rem; width:100%; background:var(--panel); color:var(--fg);
+          border:1px solid var(--border); padding:.6rem; border-radius:0; }
+  input:focus { outline:none; border-color:var(--accent); }
+  #go { width:100%; margin-top:.75rem; font-size:1.1rem; }
+  #res { margin-top:1rem; min-height:4em; }
+  .hit { color:var(--good); } .miss { color:var(--bad); } .pts { color:var(--warn); }
+  #bar { position:relative; height:1.5rem; margin:.5rem 0; border-bottom:1px solid var(--border); }
+  #bar span { position:absolute; bottom:0; }
+  #summary table { width:100%; border-collapse:collapse; font-size:.85rem; margin-top:.75rem; }
+  #summary td { padding:.3rem .2rem; border-bottom:1px solid var(--panel); vertical-align:top; }
+</style>
+</head>
+<body>
+<main>
+  <h1>calibrate <a href="./">← menu</a></h1>
+  <div id="stats"></div>
+  <div id="play">
+    <div id="q"></div>
+    <div id="unit"></div>
+    <div class="in">
+      <div><label>low (5%)</label><input id="lo" autocomplete="off" autocapitalize="off" /></div>
+      <div><label>high (95%)</label><input id="hi" autocomplete="off" autocapitalize="off" /></div>
+    </div>
+    <button id="go">lock in</button>
+    <div id="res"></div>
+  </div>
+  <div id="summary" class="hidden"></div>
+  <p class="muted" style="font-size:.8rem;margin-top:1.5rem">90% intervals. suffixes ok: 3k 40m 2.5b 1e9.
+    score = 10 − log₂(high/low) − 20·(log₂ miss). wide = safe but cheap; a miss hurts.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+// [question, unit, answer]. All answers positive — scoring is in log space.
+const Q = [
+  ["Height of the Eiffel Tower, to the tip", "metres", 330],
+  ["Height of Mount Everest", "metres", 8849],
+  ["Average distance from Earth to the Moon", "km", 384400],
+  ["Speed of sound in air at 20°C", "m/s", 343],
+  ["Bones in an adult human body", "bones", 206],
+  ["Length of the Great Wall of China (2012 survey, all sections)", "km", 21196],
+  ["Diameter of the Earth", "km", 12742],
+  ["Keys on a standard piano", "keys", 88],
+  ["Length of a marathon", "metres", 42195],
+  ["UN member states", "countries", 193],
+  ["Height of the Burj Khalifa", "metres", 828],
+  ["Area of Australia", "km²", 7.69e6],
+  ["Length of the Nile", "km", 6650],
+  ["Depth of the Challenger Deep (Mariana Trench)", "metres", 10935],
+  ["Speed of light", "km/s", 299792],
+  ["Legal first moves for White in chess", "moves", 20],
+  ["Times a resting human heart beats per day", "beats", 1e5],
+  ["Statue of Liberty height, ground to torch (incl. pedestal)", "metres", 93],
+  ["Average Earth–Sun distance", "million km", 149.6],
+  ["Age of the universe", "billion years", 13.8],
+  ["Age of the Earth", "billion years", 4.54],
+  ["Surface temperature of the Sun", "kelvin", 5772],
+  ["Elements in the periodic table", "elements", 118],
+  ["One rotation of Venus (sidereal day)", "Earth days", 243],
+  ["Jupiter's diameter as a multiple of Earth's", "×", 11.2],
+  ["Moon's mass as a percentage of Earth's", "%", 1.23],
+  ["Seconds in a 365-day year", "seconds", 31536000],
+  ["2³²", "", 4294967296],
+  ["Primes below 1,000", "primes", 168],
+  ["Primes below 1,000,000", "primes", 78498],
+  ["Distinct 5-card poker hands", "hands", 2598960],
+  ["Distinct bridge deals", "deals", 5.3645e28],
+  ["Odds of being dealt a royal flush in 5 cards: 1 in …", "", 649740],
+  ["Expected die rolls to see all six faces", "rolls", 14.7],
+  ["Digits in 100!", "digits", 158],
+  ["Ways to shuffle a 52-card deck (52!)", "orderings", 8.0658e67],
+  ["Reachable Rubik's Cube positions", "positions", 4.3252e19],
+  ["Height of the tallest known living tree (Hyperion)", "metres", 116],
+  ["Neurons in the human brain", "neurons", 8.6e10],
+  ["Cells in the human body (2013 estimate)", "cells", 3.72e13],
+  ["Distance to Proxima Centauri", "light years", 4.24],
+  ["Maximum depth of Lake Baikal", "metres", 1642],
+  ["Height of Angel Falls", "metres", 979],
+  ["Length of the Panama Canal", "km", 82],
+  ["Mass of a US penny (post-1982)", "grams", 2.5],
+  ["Orbital speed of the ISS", "km/h", 27600],
+  ["Density of gold", "g/cm³", 19.3],
+  ["Melting point of iron", "°C", 1538],
+  ["Hairs on a typical human scalp", "hairs", 1e5],
+  ["Length of DNA in one human cell, stretched out", "metres", 2],
+  ["Earth's equatorial circumference", "km", 40075],
+  ["Original height of the Great Pyramid of Giza", "metres", 146.6],
+  ["Highest team score in one NBA game (1983, triple OT)", "points", 186],
+  ["Main span of the Golden Gate Bridge", "metres", 1280],
+  ["Time for sunlight to reach Earth", "seconds", 499],
+  ["Share of Earth's surface covered by water", "%", 71],
+  ["Chess positions after 2 moves each (4 plies, perft 4)", "positions", 197281],
+  ["Fibonacci number F(30)", "", 832040],
+  ["Combinations in a 6-from-49 lottery", "tickets", 13983816],
+  ["Height of Olympus Mons above Mars datum", "km", 21.9],
+  ["Sun's mass as a multiple of Earth's", "×", 333000],
+  ["Earths that fit inside the Sun (by volume)", "Earths", 1.3e6],
+  ["One light year", "km", 9.46e12],
+  ["World population (2024)", "people", 8.1e9],
+  ["e^π", "", 23.14],
+  ["π^e", "", 22.46],
+];
+const ROUND = 10;
+
+const fmt = x => x >= 1e12 ? x.toExponential(2).replace("e+", "e")
+  : x.toLocaleString("en-US", { maximumSignificantDigits: 6 });
+function parse(s) {
+  const m = s.trim().toLowerCase().replace(/[, ]/g, "").match(/^([\d.]+(?:e\d+)?)([kmbt]?)$/);
+  if (!m) return NaN;
+  return parseFloat(m[1]) * { "": 1, k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[m[2]];
+}
+// Interval score (alpha=0.1) in log2 space, flipped into points: 10 is a perfect hit.
+function score(lo, hi, x) {
+  const width = Math.log2(hi / lo);
+  const miss = x < lo ? Math.log2(lo / x) : x > hi ? Math.log2(x / hi) : 0;
+  return { pts: 10 - width - 20 * miss, hit: miss === 0 };
+}
+
+let life = store.get("cal.life", { n: 0, hits: 0, pts: 0, rounds: 0, best: null });
+let seen = store.get("cal.seen", []);
+let round, i, log;
+
+function pickRound() {
+  let pool = Q.map((_, k) => k).filter(k => !seen.includes(k));
+  if (pool.length < ROUND) { seen = []; pool = Q.map((_, k) => k); }
+  for (let k = pool.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
+  return pool.slice(0, ROUND);
+}
+function start() {
+  round = pickRound(); i = 0; log = [];
+  $("summary").classList.add("hidden"); $("play").classList.remove("hidden");
+  ask();
+}
+function ask() {
+  const [q, unit] = Q[round[i]];
+  $("q").textContent = `${i + 1}/${ROUND}. ${q}`;
+  $("unit").textContent = unit;
+  $("lo").value = $("hi").value = ""; $("res").innerHTML = "";
+  $("go").textContent = "lock in"; $("go").disabled = false;
+  stats(); $("lo").focus();
+}
+function stats() {
+  const cal = life.n ? ` · lifetime hit ${Math.round(100 * life.hits / life.n)}% (target 90)` : "";
+  const cur = log.length ? `round ${log.reduce((s, r) => s + r.pts, 0).toFixed(1)} · ` : "";
+  $("stats").textContent = cur + `best ${life.best === null ? "—" : life.best.toFixed(1)}` + cal;
+}
+function lockIn() {
+  let lo = parse($("lo").value), hi = parse($("hi").value);
+  if (!(lo > 0) || !(hi > 0)) { $("res").innerHTML = `<span class="miss">need two positive numbers</span>`; return; }
+  if (lo > hi) [lo, hi] = [hi, lo];
+  const [q, unit, x] = Q[round[i]];
+  const s = score(lo, hi, x);
+  log.push({ q, unit, x, lo, hi, ...s });
+  seen.push(round[i]); store.set("cal.seen", seen);
+  // Number line in log space so a 1000× interval and a 2× one read honestly.
+  const a = Math.log(Math.min(lo, x)), b = Math.log(Math.max(hi, x)), pad = (b - a) * .15 || 1;
+  const pos = v => `${(100 * (Math.log(v) - a + pad) / (b - a + 2 * pad)).toFixed(1)}%`;
+  $("res").innerHTML =
+    `<div class="${s.hit ? "hit" : "miss"}">${s.hit ? "inside" : "outside"} — answer ${fmt(x)} ${unit}</div>
+     <div id="bar"><span style="left:${pos(lo)};right:calc(100% - ${pos(hi)});height:.5rem;background:var(--border)"></span>
+     <span style="left:${pos(x)};width:2px;height:1.5rem;background:var(--${s.hit ? "good" : "bad"})"></span></div>
+     <div class="pts">${s.pts >= 0 ? "+" : ""}${s.pts.toFixed(1)} pts · width ${fmt(+(hi / lo).toPrecision(3))}×</div>`;
+  $("go").textContent = i + 1 < ROUND ? "next" : "results";
+  document.activeElement.blur(); stats();
+}
+function finish() {
+  const total = log.reduce((s, r) => s + r.pts, 0), hits = log.filter(r => r.hit).length;
+  life.n += log.length; life.hits += hits; life.pts += total; life.rounds++;
+  const pb = life.best === null || total > life.best;
+  if (pb) life.best = total;
+  store.set("cal.life", life);
+  const verdict = hits >= 9 ? (hits === 10 ? "maybe too wide — tighten up" : "well calibrated")
+    : hits >= 7 ? "a bit overconfident" : "overconfident — widen your ranges";
+  $("play").classList.add("hidden"); $("summary").classList.remove("hidden");
+  $("summary").innerHTML =
+    `<div class="pts" style="font-size:1.6rem">${total.toFixed(1)} pts${pb ? " · new best" : ""}</div>
+     <div>${hits}/10 inside · ${verdict}</div>
+     <div class="muted">lifetime ${life.hits}/${life.n} (${Math.round(100 * life.hits / life.n)}%) over ${life.rounds} rounds</div>
+     <table>${log.map(r => `<tr><td>${r.q}</td><td class="${r.hit ? "hit" : "miss"}" style="white-space:nowrap">${fmt(r.x)}<br>
+       <span class="muted">${fmt(r.lo)}–${fmt(r.hi)}</span></td><td class="pts">${r.pts.toFixed(1)}</td></tr>`).join("")}</table>
+     <button id="again" style="width:100%;margin-top:1rem">another round</button>`;
+  $("again").onclick = start;
+  stats();
+}
+$("go").onclick = () => {
+  if (log.length === i) return lockIn();
+  if (++i < ROUND) ask(); else finish();
+};
+$("lo").onkeydown = e => { if (e.key === "Enter") $("hi").focus(); };
+$("hi").onkeydown = e => { if (e.key === "Enter") $("go").click(); };
+start();
+</script>
+</body>
+</html>
