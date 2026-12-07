@@ -1,6 +1,6 @@
 // Stale-while-revalidate: serve from cache instantly (subway), refresh in the
 // background when online so deploys land on the next open without a version bump.
-const CACHE = "offline-v5";
+const CACHE = "offline-v6";
 const FILES = ["./", "index.html", "style.css", "zetamac.html", "math24.html", "quant.html", "market.html", "pad.js",
                "manifest.json", "icon-180.png", "icon-512.png"];
 
