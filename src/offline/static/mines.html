@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>mines</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:.5rem; }
+  #grid { display:grid; grid-template-columns:repeat(9,1fr); gap:2px; touch-action:manipulation;
+          user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  #grid div { aspect-ratio:1; display:flex; align-items:center; justify-content:center; font-weight:700;
+              font-size:1.15rem; background:var(--border); }
+  #grid div.open { background:var(--panel); }
+  #grid div.boom { background:var(--bad); color:var(--bg); }
+  .n1 { color:#7aa2f7; } .n2 { color:#9ece6a; } .n3 { color:#f7768e; } .n4 { color:#bb9af7; }
+  .n5 { color:#e0af68; } .n6 { color:#7dcfff; } .n7, .n8 { color:#c0caf5; }
+  #msg { text-align:center; min-height:1.5em; margin-top:.5rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>mines <a href="./">← menu</a></h1>
+  <div id="bar">
+    <div class="row"><button data-m="14">easy</button><button data-m="20">mid</button><button data-m="26">hard</button></div>
+    <button id="flag">dig</button>
+  </div>
+  <div id="bar2" class="muted" style="text-align:center;margin-bottom:.5rem"></div>
+  <div id="grid"></div>
+  <div id="msg"></div>
+  <p class="muted" style="font-size:.8rem">first tap is always safe. tap a number whose flags are all placed to open its neighbours.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const COLS = 9, ROWS = 13, N = COLS * ROWS;
+let M = store.get("mines.m", 20), boom = -1, tEnd = null, mine, open, flag, adj, started, over, flagMode = false, t0, timer;
+const best = store.get("mines.best", {});
+const nb = i => {
+  const r = Math.floor(i / COLS), c = i % COLS, out = [];
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    const rr = r + dr, cc = c + dc;
+    if ((dr || dc) && rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS) out.push(rr * COLS + cc);
+  }
+  return out;
+};
+function reset() {
+  mine = Array(N).fill(false); open = Array(N).fill(false); flag = Array(N).fill(false);
+  started = over = false; boom = -1; tEnd = null; clearInterval(timer); $("msg").textContent = "";
+  document.querySelectorAll("[data-m]").forEach(b => b.classList.toggle("sel", +b.dataset.m === M));
+  render();
+}
+// Mines go in after the first tap, never on or next to it, so every game opens with a gap.
+function plant(first) {
+  const banned = new Set([first, ...nb(first)]);
+  const cells = [...Array(N).keys()].filter(i => !banned.has(i));
+  for (let k = 0; k < M; k++) { const j = k + Math.floor(Math.random() * (cells.length - k)); [cells[k], cells[j]] = [cells[j], cells[k]]; mine[cells[k]] = true; }
+  adj = [...Array(N).keys()].map(i => nb(i).filter(j => mine[j]).length);
+  started = true; t0 = Date.now(); timer = setInterval(render, 1000);
+}
+function reveal(i) {
+  const q = [i];
+  while (q.length) {
+    const k = q.pop();
+    if (open[k] || flag[k]) continue;
+    open[k] = true;
+    if (mine[k]) { lose(k); return; }
+    if (adj[k] === 0) q.push(...nb(k));
+  }
+}
+function lose(k) {
+  over = true; boom = k; tEnd = Date.now(); clearInterval(timer);
+  for (let i = 0; i < N; i++) if (mine[i]) open[i] = true;
+  $("msg").innerHTML = `<span style="color:var(--bad)">boom</span> · tap the grid for a new board`;
+}
+function check() {
+  if (over || open.filter((o, i) => o && !mine[i]).length !== N - M) return;
+  over = true; tEnd = Date.now(); clearInterval(timer);
+  const s = Math.floor((tEnd - t0) / 1000), pb = !best[M] || s < best[M];
+  if (pb) { best[M] = s; store.set("mines.best", best); }
+  $("msg").innerHTML = `<span style="color:var(--good)">cleared in ${s}s${pb ? " · best" : ""}</span> · tap for new board`;
+}
+function tap(i) {
+  if (over) return reset();
+  if (!started) { plant(i); reveal(i); }
+  else if (open[i]) {
+    // Chord: a number with exactly that many flags around it opens the rest.
+    if (adj[i] && nb(i).filter(j => flag[j]).length === adj[i]) for (const j of nb(i)) if (!open[j] && !flag[j]) reveal(j);
+  } else if (flagMode) flag[i] = !flag[i];
+  else if (!flag[i]) reveal(i);
+  check(); render();
+}
+function render() {
+  $("grid").innerHTML = [...Array(N).keys()].map(i => {
+    if (!open[i]) return `<div data-i="${i}">${flag[i] ? "⚑" : ""}</div>`;
+    if (mine[i]) return `<div data-i="${i}" class="open ${i === boom ? "boom" : ""}">✹</div>`;
+    return `<div data-i="${i}" class="open n${adj[i]}">${adj[i] || ""}</div>`;
+  }).join("");
+  const s = started ? Math.floor(((tEnd ?? Date.now()) - t0) / 1000) : 0;
+  $("bar2").textContent = `⚑ ${flag.filter(Boolean).length}/${M} · ${s}s · best ${best[M] ?? "—"}`;
+}
+$("grid").addEventListener("click", e => { const i = e.target.dataset.i; if (i !== undefined) tap(+i); });
+$("flag").onclick = () => { flagMode = !flagMode; $("flag").textContent = flagMode ? "⚑ flag" : "dig"; $("flag").classList.toggle("sel", flagMode); };
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { M = +b.dataset.m; store.set("mines.m", M); reset(); });
+reset();
+</script>
+</body>
+</html>
