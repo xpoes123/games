@@ -26,6 +26,9 @@
 <script>
   const sw = document.getElementById("sw");
   if ("serviceWorker" in navigator) {
+    // Cache-first means a deploy only shows on the next open; reload once when the new SW takes over.
+    if (navigator.serviceWorker.controller)
+      navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
     navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready)
       .then(() => { sw.textContent = "ready offline"; })
       .catch(e => { sw.textContent = "offline cache failed: " + e.message; });
