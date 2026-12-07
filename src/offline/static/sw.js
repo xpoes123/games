@@ -1,7 +1,7 @@
 // Stale-while-revalidate: serve from cache instantly (subway), refresh in the
 // background when online so deploys land on the next open without a version bump.
-const CACHE = "offline-v6";
-const FILES = ["./", "index.html", "style.css", "zetamac.html", "math24.html", "quant.html", "market.html", "pad.js",
+const CACHE = "offline-v7";
+const FILES = ["./", "index.html", "style.css", "zetamac.html", "math24.html", "quant.html", "market.html", "pad.js", "tower.html", "orbit.html", "mines.html",
                "manifest.json", "icon-180.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
