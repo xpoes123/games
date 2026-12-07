@@ -10,37 +10,42 @@
 <meta name="theme-color" content="#1a1b26" />
 <link rel="stylesheet" href="style.css" />
 <style>
-  #stats { color:var(--muted); text-align:center; }
-  #cards { display:grid; grid-template-columns:repeat(5,1fr); gap:.4rem; margin:1rem 0 .5rem; }
-  #cards div { text-align:center; font-size:1.5rem; font-weight:700; padding:.7rem 0; background:var(--panel);
+  #stats { color:var(--muted); text-align:center; font-size:.85rem; }
+  #title { margin-top:.75rem; font-weight:600; display:flex; justify-content:space-between; }
+  #rules { color:var(--muted); font-size:.85rem; min-height:2.6em; }
+  #cards { display:grid; gap:.3rem; margin:.6rem 0 .4rem; }
+  #cards div { text-align:center; font-size:1.3rem; font-weight:700; padding:.55rem 0; background:var(--panel);
                border:1px solid var(--border); }
-  #cards .hid { color:var(--muted); }
-  #info { text-align:center; color:var(--muted); min-height:1.5em; }
-  #quote { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; margin:.5rem 0; }
-  #quote div { text-align:center; font-size:1.8rem; padding:.3rem; border-bottom:2px solid var(--border); }
+  #cards .hid { color:var(--muted); } #cards .red { color:var(--bad); }
+  #info { text-align:center; color:var(--muted); min-height:1.5em; font-size:.9rem; }
+  #quote { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; margin:.3rem 0; }
+  #quote div { text-align:center; font-size:1.7rem; padding:.2rem; border-bottom:2px solid var(--border); }
   #quote div.on { border-color:var(--accent); }
   #quote label { display:block; color:var(--muted); font-size:.75rem; }
-  #log { font-size:.85rem; min-height:4.5em; margin:.5rem 0; }
+  #log { font-size:.85rem; min-height:3em; margin:.4rem 0; }
   #log .buy { color:var(--good); } #log .sell { color:var(--bad); }
+  #log table { width:100%; border-collapse:collapse; } #log td { padding:.15rem .2rem; border-bottom:1px solid var(--panel); }
   #pad { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; touch-action:none;
          user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
-  #pad button { font-size:1.5rem; padding:.9rem 0; pointer-events:none; }
+  #pad button { font-size:1.5rem; padding:.85rem 0; pointer-events:none; }
   #pad button.down { background:var(--border); }
-  .pnl { font-size:1.5rem; color:var(--warn); text-align:center; }
+  .pnl { font-size:1.4rem; color:var(--warn); text-align:center; }
 </style>
 </head>
 <body>
 <main>
   <h1>make a market <a href="./">← menu</a></h1>
   <div id="stats"></div>
+  <div id="title"><span id="name"></span><span id="sess" class="muted"></span></div>
+  <div id="rules"></div>
   <div id="cards"></div>
   <div id="info"></div>
   <div id="quote"><div id="bid"><label>bid</label><span></span></div><div id="ask"><label>ask</label><span></span></div></div>
   <div id="log"></div>
   <div id="pad"></div>
-  <p class="muted" style="font-size:.8rem">Contract settles at the sum of 5 cards (A=1 … K=13) from one deck.
-    Quote 5 times, a card flips after each. Width 1–4. A trader who has seen the <i>next</i> card picks you off;
-    a noise trader hits you at random, more often when you're tight. Size 1 per trade.</p>
+  <p class="muted" style="font-size:.8rem">A session is 5 different contracts. Quote bid/ask before each reveal.
+    A shark who has seen the <i>next</i> reveal trades when you're wrong; a noise trader hits you at random, more often when
+    you're tight. You don't see who traded until settlement. Size 1. Score = pnl ÷ max width, so every contract counts equally.</p>
 </main>
 <script src="pad.js"></script>
 <script>
@@ -49,85 +54,126 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const NAME = { 1: "A", 11: "J", 12: "Q", 13: "K" };
-const TURNS = 5;
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const RANKS = [], COLORS = [];
+for (let r = 1; r <= 13; r++) for (let s = 0; s < 4; s++) { RANKS.push(r); COLORS.push(s < 2 ? 1 : 0); }
+const die = () => 1 + Math.floor(Math.random() * 6);
+// Fill the unknown slots: deck contracts draw from what's left of the deck, dice are independent.
+const fromDeck = deck => (known, n) => {
+  const pool = deck.slice();
+  for (const k of known) pool.splice(pool.indexOf(k), 1);
+  return known.concat(shuffle(pool).slice(0, n - known.length));
+};
+const dice = (known, n) => known.concat(Array.from({ length: n - known.length }, die));
+const FACE = { 1: "A", 11: "J", 12: "Q", 13: "K" };
+const card = x => FACE[x] || `${x}`;
+const sum = a => a.reduce((x, y) => x + y, 0);
 
-let life = store.get("mm.life", { games: 0, pnl: 0, best: null });
-let hand, turn, trades, field, txt, over;
+// n items, `per` revealed after each quote, quotes = n / per. maxW ≈ half an opening sd.
+const CONTRACTS = [
+  { name: "card sum", rules: "Sum of 5 cards from one deck. A=1 … K=13.", n: 5, per: 1, maxW: 4,
+    fill: fromDeck(RANKS), settle: sum, show: card },
+  { name: "high card", rules: "Highest rank among 5 cards from one deck. A=1 … K=13.", n: 5, per: 1, maxW: 1.5,
+    fill: fromDeck(RANKS), settle: a => Math.max(...a), show: card },
+  { name: "red count", rules: "How many of 10 cards from one deck are red. Two flip per quote.", n: 10, per: 2, maxW: 1,
+    fill: fromDeck(COLORS), settle: sum, show: x => x ? "♥" : "♠", cls: x => x ? "red" : "" },
+  { name: "dice product", rules: "Product of 3 dice. Skewed: the mean is not the median.", n: 3, per: 1, maxW: 20,
+    fill: dice, settle: a => a.reduce((x, y) => x * y, 1), show: x => `${x}` },
+  { name: "dice range", rules: "Highest minus lowest of 4 dice.", n: 4, per: 1, maxW: 1,
+    fill: dice, settle: a => Math.max(...a) - Math.min(...a), show: x => `${x}` },
+];
+// ponytail: Monte Carlo fair value, ~0.1–0.5 noise at 4000 sims; exact enumeration if that ever matters.
+function fair(c, known) {
+  let s = 0; const N = 4000;
+  for (let i = 0; i < N; i++) s += c.settle(c.fill(known, c.n));
+  return s / N;
+}
 
-function deal() {
-  const deck = []; for (let r = 1; r <= 13; r++) for (let s = 0; s < 4; s++) deck.push(r);
-  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
-  return deck.slice(0, TURNS);
-}
-// Fair value of the unseen cards given the seen ones, drawn without replacement.
-function fair(seen) {
-  const left = 364 - seen.reduce((a, b) => a + b, 0), n = 52 - seen.length;
-  return seen.reduce((a, b) => a + b, 0) + (TURNS - seen.length) * left / n;
-}
-function start() {
-  hand = deal(); turn = 0; trades = []; over = false; field = "bid"; txt = { bid: "", ask: "" };
+let life = store.get("mm3.life", { sessions: 0, pnl: 0, best: null });
+let order, ci, sessPnl, c, items, step, trades, rows, field, txt, phase;
+
+function newSession() { order = shuffle(CONTRACTS.slice()); ci = 0; sessPnl = 0; startContract(); }
+function startContract() {
+  c = order[ci]; items = c.fill([], c.n); step = 0; trades = []; rows = [];
+  field = "bid"; txt = { bid: "", ask: "" }; phase = "quote";
   $("log").innerHTML = ""; render();
 }
+const shown = () => phase === "quote" ? step * c.per : c.n;
 function render() {
-  $("cards").innerHTML = hand.map((c, i) => i < turn || over
-    ? `<div>${NAME[c] || c}</div>` : `<div class="hid">?</div>`).join("");
+  $("name").textContent = c.name; $("rules").textContent = c.rules;
+  $("sess").textContent = `${ci + 1}/5 · score ${sessPnl > 0 ? "+" : ""}${+sessPnl.toFixed(1)}`;
+  $("cards").style.gridTemplateColumns = `repeat(${c.n},1fr)`;
+  $("cards").innerHTML = items.map((x, i) => i < shown()
+    ? `<div class="${c.cls ? c.cls(x) : ""}">${c.show(x)}</div>` : `<div class="hid">?</div>`).join("");
   for (const f of ["bid", "ask"]) {
-    $(f).classList.toggle("on", f === field && !over);
+    $(f).classList.toggle("on", f === field && phase === "quote");
     $(f).querySelector("span").textContent = txt[f] || " ";
   }
   const pos = trades.reduce((p, t) => p + (t.side === "buy" ? 1 : -1), 0);
-  $("info").textContent = over ? "" : `quote ${turn + 1}/${TURNS} · position ${pos > 0 ? "+" : ""}${pos}`;
-  const avg = life.games ? (life.pnl / life.games).toFixed(1) : "—";
-  $("stats").textContent = `games ${life.games} · avg pnl ${avg} · best ${life.best ?? "—"}`;
+  $("info").textContent = phase === "quote"
+    ? `quote ${step + 1}/${c.n / c.per} · width ≤ ${c.maxW} · position ${pos > 0 ? "+" : ""}${pos}` : "";
+  const avg = life.sessions ? (life.pnl / life.sessions).toFixed(1) : "—";
+  $("stats").textContent = `sessions ${life.sessions} · avg ${avg} · best ${life.best ?? "—"}`;
 }
 function quote() {
-  const bid = Number(txt.bid), ask = Number(txt.ask);
-  if (txt.bid === "" || txt.ask === "" || !(ask - bid >= 1 && ask - bid <= 4)) {
-    $("info").textContent = "need bid < ask, width 1–4"; return;
+  const bid = Number(txt.bid), ask = Number(txt.ask), w = ask - bid;
+  if (txt.bid === "" || txt.ask === "" || !(w > 0 && w <= c.maxW + 1e-9)) {
+    $("info").textContent = `need bid < ask, width ≤ ${c.maxW}`; return;
   }
-  const w = ask - bid, lines = [];
-  // Informed trader knows one more card than you do.
-  const est = fair(hand.slice(0, turn + 1));
-  if (est > ask) trades.push({ side: "sell", px: ask, who: "shark" });
-  else if (est < bid) trades.push({ side: "buy", px: bid, who: "shark" });
-  // ponytail: noise rate 1 - w/5 makes width 2–3 the sweet spot; tune here if it feels off.
-  if (Math.random() < 1 - w / 5) {
+  const seen = items.slice(0, step * c.per);
+  const est = fair(c, items.slice(0, (step + 1) * c.per));
+  const now = [];
+  if (est > ask) now.push({ side: "sell", px: ask, who: "shark" });
+  else if (est < bid) now.push({ side: "buy", px: bid, who: "shark" });
+  if (Math.random() < 0.1 + 0.9 * (1 - w / c.maxW)) {
     const side = Math.random() < .5 ? "buy" : "sell";
-    trades.push({ side, px: side === "buy" ? bid : ask, who: "noise" });
+    now.push({ side, px: side === "buy" ? bid : ask, who: "noise" });
   }
-  const mine = trades.filter(t => t.turn === undefined);
-  for (const t of mine) { t.turn = turn; lines.push(`<span class="${t.side}">${t.who} ${t.side === "buy" ? "sold to you" : "bought from you"} @ ${t.px}</span>`); }
-  $("log").innerHTML = `<div>${bid} @ ${ask} → ${lines.join(", ") || "no trades"}</div>` + $("log").innerHTML;
-  turn++; txt = { bid: "", ask: "" }; field = "bid";
-  if (turn === TURNS) return finish();
+  shuffle(now); trades.push(...now);
+  rows.push({ bid, ask, fair: fair(c, seen), now });
+  const desc = now.map(t => `<span class="${t.side}">${t.side === "buy" ? "you bought" : "you sold"} @ ${t.px}</span>`).join(", ");
+  $("log").innerHTML = `<div>${bid} @ ${ask} → ${desc || "no trades"}</div>` + $("log").innerHTML;
+  step++; txt = { bid: "", ask: "" }; field = "bid";
+  if (step * c.per >= c.n) return settle();
   render();
 }
-function finish() {
-  over = true;
-  const V = hand.reduce((a, b) => a + b, 0);
-  const pnl = trades.reduce((p, t) => p + (t.side === "buy" ? V - t.px : t.px - V), 0);
-  const shark = trades.filter(t => t.who === "shark").reduce((p, t) => p + (t.side === "buy" ? V - t.px : t.px - V), 0);
-  life.games++; life.pnl += pnl;
-  const pb = life.best === null || pnl > life.best;
-  if (pb) life.best = pnl;
-  store.set("mm.life", life);
+function settle() {
+  phase = "settled";
+  const V = c.settle(items), pl = t => t.side === "buy" ? V - t.px : t.px - V;
+  const pnl = sum(trades.map(pl)), shark = sum(trades.filter(t => t.who === "shark").map(pl));
+  // Score in units of max width so a dice-product swing doesn't drown the other four contracts.
+  sessPnl += pnl / c.maxW;
+  const last = ci === 4;
+  let head = `<div class="pnl">settled ${V} · pnl ${pnl > 0 ? "+" : ""}${+pnl.toFixed(1)} · score ${pnl > 0 ? "+" : ""}${(pnl / c.maxW).toFixed(1)}</div>
+    <div class="muted" style="text-align:center">shark took ${+(-shark).toFixed(1)} · ✓ for ${last ? "session result" : "next contract"}</div>`;
+  if (last) {
+    life.sessions++; life.pnl += sessPnl;
+    const pb = life.best === null || sessPnl > life.best;
+    if (pb) life.best = +sessPnl.toFixed(1);
+    store.set("mm3.life", life);
+    head = `<div class="pnl">session score ${sessPnl > 0 ? "+" : ""}${+sessPnl.toFixed(1)}${pb ? " · best" : ""}</div>` + head;
+  }
+  $("log").innerHTML = head + `<table><tr class="muted"><td>quote</td><td>fair</td><td>fills</td></tr>${rows.map(r =>
+    `<tr><td>${r.bid} @ ${r.ask}</td><td>${r.fair.toFixed(1)}</td><td>${r.now.map(t =>
+      `<span class="${t.side}">${t.who} ${t.side === "buy" ? "sold" : "bought"}</span>`).join(", ") || "—"}</td></tr>`).join("")}</table>`;
   render();
-  $("log").innerHTML = `<div class="pnl">settled ${V} · pnl ${pnl > 0 ? "+" : ""}${pnl}${pb ? " · best" : ""}</div>
-    <div class="muted" style="text-align:center">lost ${-shark} to the shark · fair at start was ${fair([]).toFixed(1)} · tap ✓ for next</div>` + $("log").innerHTML;
 }
 makePad($("pad"), ["7", "8", "9", "⌫", "4", "5", "6", ".", "1", "2", "3", "✓", "", "0", "", ""], k => {
-  if (over) { if (k === "✓") start(); return; }
+  if (phase === "settled") {
+    if (k !== "✓") return;
+    if (ci === 4) { phase = "done"; return newSession(); }
+    ci++; return startContract();
+  }
   if (k === "⌫") {
     if (txt[field]) txt[field] = txt[field].slice(0, -1); else field = "bid";
   } else if (k === "✓") {
     if (field === "bid" && txt.bid !== "") field = "ask"; else if (field === "ask") return quote();
-  } else if (txt[field].length < 5) txt[field] += k;
+  } else if (txt[field].length < 6) txt[field] += k;
   render();
 });
 $("bid").onclick = () => { field = "bid"; render(); };
 $("ask").onclick = () => { field = "ask"; render(); };
-start();
+newSession();
 </script>
 </body>
 </html>
