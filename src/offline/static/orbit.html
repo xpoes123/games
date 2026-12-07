@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>orbit</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  canvas { display:block; width:100%; height:75vh; background:var(--panel); border:1px solid var(--border);
+           touch-action:none; user-select:none; -webkit-user-select:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>orbit <a href="./">← menu</a></h1>
+  <canvas id="c"></canvas>
+  <p class="muted" style="font-size:.8rem">tap to reverse. dodge red, grab gold (+5). it speeds up.</p>
+</main>
+<script>
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+const TAU = Math.PI * 2, PR = 9, OR = 7;
+let W, H, R, cx, cy, a, dir, t, objs, coins, nextSpawn, over, best = store.get("orbit.best", 0);
+
+function size() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+  cx = W / 2; cy = H / 2; R = Math.min(W, H) * .3;
+}
+function reset() { a = -Math.PI / 2; dir = 1; t = 0; objs = []; coins = 0; nextSpawn = 1; over = false; }
+const score = () => Math.floor(t) + coins * 5;
+function tap() { if (over) return reset(); dir = -dir; }
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (!over) {
+    t += dt;
+    a += dir * (2 + t * .02) * dt;
+    nextSpawn -= dt;
+    if (nextSpawn <= 0) {
+      nextSpawn = Math.max(.3, .9 - t * .01) * (.6 + Math.random() * .8);
+      // Inward from the edge or outward from the centre, so both sides of the ring matter.
+      const inward = Math.random() < .7;
+      objs.push({ a: Math.random() * TAU, r: inward ? Math.hypot(W, H) / 2 : 0, v: (inward ? -1 : 1) * (110 + t * 2.5),
+                  coin: Math.random() < .22 });
+    }
+    const px = cx + R * Math.cos(a), py = cy + R * Math.sin(a);
+    for (const o of objs) {
+      o.r += o.v * dt;
+      const ox = cx + o.r * Math.cos(o.a), oy = cy + o.r * Math.sin(o.a);
+      if (Math.hypot(ox - px, oy - py) < PR + OR) {
+        if (o.coin) { o.dead = true; coins++; }
+        else { over = true; if (score() > best) { best = score(); store.set("orbit.best", best); } }
+      }
+    }
+    objs = objs.filter(o => !o.dead && o.r >= 0 && o.r <= Math.hypot(W, H) / 2 + 1);
+  }
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = "#414868"; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.stroke();
+  for (const o of objs) {
+    g.fillStyle = o.coin ? "#e0af68" : "#f7768e";
+    g.beginPath(); g.arc(cx + o.r * Math.cos(o.a), cy + o.r * Math.sin(o.a), OR, 0, TAU); g.fill();
+  }
+  g.fillStyle = over ? "#565f89" : "#7aa2f7";
+  g.beginPath(); g.arc(cx + R * Math.cos(a), cy + R * Math.sin(a), PR, 0, TAU); g.fill();
+  g.textAlign = "center"; g.fillStyle = "#c0caf5"; g.font = "600 28px ui-monospace, monospace";
+  g.fillText(score(), cx, cy + 10);
+  g.font = "13px ui-monospace, monospace"; g.fillStyle = "#565f89";
+  g.fillText(`best ${best}`, cx, cy + 30);
+  if (over) { g.fillStyle = "#c0caf5"; g.fillText("tap to restart", cx, H - 24); }
+  requestAnimationFrame(frame);
+}
+cv.addEventListener("pointerdown", e => { e.preventDefault(); tap(); });
+addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); tap(); } });
+addEventListener("resize", size);
+size(); reset(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
