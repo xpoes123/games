@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>make a market</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #stats { color:var(--muted); text-align:center; }
+  #cards { display:grid; grid-template-columns:repeat(5,1fr); gap:.4rem; margin:1rem 0 .5rem; }
+  #cards div { text-align:center; font-size:1.5rem; font-weight:700; padding:.7rem 0; background:var(--panel);
+               border:1px solid var(--border); }
+  #cards .hid { color:var(--muted); }
+  #info { text-align:center; color:var(--muted); min-height:1.5em; }
+  #quote { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; margin:.5rem 0; }
+  #quote div { text-align:center; font-size:1.8rem; padding:.3rem; border-bottom:2px solid var(--border); }
+  #quote div.on { border-color:var(--accent); }
+  #quote label { display:block; color:var(--muted); font-size:.75rem; }
+  #log { font-size:.85rem; min-height:4.5em; margin:.5rem 0; }
+  #log .buy { color:var(--good); } #log .sell { color:var(--bad); }
+  #pad { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; touch-action:none;
+         user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  #pad button { font-size:1.5rem; padding:.9rem 0; pointer-events:none; }
+  #pad button.down { background:var(--border); }
+  .pnl { font-size:1.5rem; color:var(--warn); text-align:center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>make a market <a href="./">← menu</a></h1>
+  <div id="stats"></div>
+  <div id="cards"></div>
+  <div id="info"></div>
+  <div id="quote"><div id="bid"><label>bid</label><span></span></div><div id="ask"><label>ask</label><span></span></div></div>
+  <div id="log"></div>
+  <div id="pad"></div>
+  <p class="muted" style="font-size:.8rem">Contract settles at the sum of 5 cards (A=1 … K=13) from one deck.
+    Quote 5 times, a card flips after each. Width 1–4. A trader who has seen the <i>next</i> card picks you off;
+    a noise trader hits you at random, more often when you're tight. Size 1 per trade.</p>
+</main>
+<script src="pad.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const NAME = { 1: "A", 11: "J", 12: "Q", 13: "K" };
+const TURNS = 5;
+
+let life = store.get("mm.life", { games: 0, pnl: 0, best: null });
+let hand, turn, trades, field, txt, over;
+
+function deal() {
+  const deck = []; for (let r = 1; r <= 13; r++) for (let s = 0; s < 4; s++) deck.push(r);
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  return deck.slice(0, TURNS);
+}
+// Fair value of the unseen cards given the seen ones, drawn without replacement.
+function fair(seen) {
+  const left = 364 - seen.reduce((a, b) => a + b, 0), n = 52 - seen.length;
+  return seen.reduce((a, b) => a + b, 0) + (TURNS - seen.length) * left / n;
+}
+function start() {
+  hand = deal(); turn = 0; trades = []; over = false; field = "bid"; txt = { bid: "", ask: "" };
+  $("log").innerHTML = ""; render();
+}
+function render() {
+  $("cards").innerHTML = hand.map((c, i) => i < turn || over
+    ? `<div>${NAME[c] || c}</div>` : `<div class="hid">?</div>`).join("");
+  for (const f of ["bid", "ask"]) {
+    $(f).classList.toggle("on", f === field && !over);
+    $(f).querySelector("span").textContent = txt[f] || " ";
+  }
+  const pos = trades.reduce((p, t) => p + (t.side === "buy" ? 1 : -1), 0);
+  $("info").textContent = over ? "" : `quote ${turn + 1}/${TURNS} · position ${pos > 0 ? "+" : ""}${pos}`;
+  const avg = life.games ? (life.pnl / life.games).toFixed(1) : "—";
+  $("stats").textContent = `games ${life.games} · avg pnl ${avg} · best ${life.best ?? "—"}`;
+}
+function quote() {
+  const bid = Number(txt.bid), ask = Number(txt.ask);
+  if (txt.bid === "" || txt.ask === "" || !(ask - bid >= 1 && ask - bid <= 4)) {
+    $("info").textContent = "need bid < ask, width 1–4"; return;
+  }
+  const w = ask - bid, lines = [];
+  // Informed trader knows one more card than you do.
+  const est = fair(hand.slice(0, turn + 1));
+  if (est > ask) trades.push({ side: "sell", px: ask, who: "shark" });
+  else if (est < bid) trades.push({ side: "buy", px: bid, who: "shark" });
+  // ponytail: noise rate 1 - w/5 makes width 2–3 the sweet spot; tune here if it feels off.
+  if (Math.random() < 1 - w / 5) {
+    const side = Math.random() < .5 ? "buy" : "sell";
+    trades.push({ side, px: side === "buy" ? bid : ask, who: "noise" });
+  }
+  const mine = trades.filter(t => t.turn === undefined);
+  for (const t of mine) { t.turn = turn; lines.push(`<span class="${t.side}">${t.who} ${t.side === "buy" ? "sold to you" : "bought from you"} @ ${t.px}</span>`); }
+  $("log").innerHTML = `<div>${bid} @ ${ask} → ${lines.join(", ") || "no trades"}</div>` + $("log").innerHTML;
+  turn++; txt = { bid: "", ask: "" }; field = "bid";
+  if (turn === TURNS) return finish();
+  render();
+}
+function finish() {
+  over = true;
+  const V = hand.reduce((a, b) => a + b, 0);
+  const pnl = trades.reduce((p, t) => p + (t.side === "buy" ? V - t.px : t.px - V), 0);
+  const shark = trades.filter(t => t.who === "shark").reduce((p, t) => p + (t.side === "buy" ? V - t.px : t.px - V), 0);
+  life.games++; life.pnl += pnl;
+  const pb = life.best === null || pnl > life.best;
+  if (pb) life.best = pnl;
+  store.set("mm.life", life);
+  render();
+  $("log").innerHTML = `<div class="pnl">settled ${V} · pnl ${pnl > 0 ? "+" : ""}${pnl}${pb ? " · best" : ""}</div>
+    <div class="muted" style="text-align:center">lost ${-shark} to the shark · fair at start was ${fair([]).toFixed(1)} · tap ✓ for next</div>` + $("log").innerHTML;
+}
+makePad($("pad"), ["7", "8", "9", "⌫", "4", "5", "6", ".", "1", "2", "3", "✓", "", "0", "", ""], k => {
+  if (over) { if (k === "✓") start(); return; }
+  if (k === "⌫") {
+    if (txt[field]) txt[field] = txt[field].slice(0, -1); else field = "bid";
+  } else if (k === "✓") {
+    if (field === "bid" && txt.bid !== "") field = "ask"; else if (field === "ask") return quote();
+  } else if (txt[field].length < 5) txt[field] += k;
+  render();
+});
+$("bid").onclick = () => { field = "bid"; render(); };
+$("ask").onclick = () => { field = "ask"; render(); };
+start();
+</script>
+</body>
+</html>
