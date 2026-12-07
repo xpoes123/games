@@ -11,11 +11,15 @@
 <link rel="stylesheet" href="style.css" />
 <style>
   #stats { color:var(--muted); text-align:center; }
-  #tag { color:var(--muted); font-size:.8rem; margin-top:1rem; }
-  #q { font-size:1.15rem; min-height:5.5em; margin:.25rem 0 .5rem; }
+  #top { display:flex; justify-content:space-between; align-items:center; margin-top:1rem; }
+  #tag { color:var(--muted); font-size:.8rem; }
+  #hintBtn { padding:.25rem .7rem; font-size:.85rem; }
+  #q { font-size:1.15rem; min-height:4em; margin:.25rem 0 .5rem; }
+  #hint { color:var(--warn); font-size:.9rem; margin-bottom:.5rem; }
   #ans { text-align:center; font-size:2rem; min-height:3rem; border-bottom:1px solid var(--border); margin:0 2rem .5rem; }
   #ans.ok { color:var(--good); } #ans.bad { color:var(--bad); }
   #msg { text-align:center; min-height:1.5em; color:var(--muted); margin-bottom:.5rem; }
+  #sol { font-size:.9rem; margin-bottom:.5rem; padding:.5rem .75rem; border-left:2px solid var(--accent); }
   #pad { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; touch-action:none;
          user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
   #pad button { font-size:1.5rem; padding:1rem 0; pointer-events:none; }
@@ -26,12 +30,14 @@
 <main>
   <h1>quant <a href="./">← menu</a></h1>
   <div id="stats"></div>
-  <div id="tag"></div>
+  <div id="top"><span id="tag"></span><button id="hintBtn">hint</button></div>
   <div id="q"></div>
+  <div id="hint" class="hidden"></div>
   <div id="ans"></div>
   <div id="msg"></div>
+  <div id="sol" class="hidden"></div>
   <div id="pad"></div>
-  <p class="muted" style="font-size:.8rem">fractions or decimals. "skip" shows the answer.</p>
+  <p class="muted" style="font-size:.8rem">fractions or decimals. "skip" shows the answer + derivation.</p>
 </main>
 <script src="pad.js"></script>
 <script>
@@ -48,80 +54,199 @@ const pick = xs => xs[Math.floor(Math.random() * xs.length)];
 const C = (n, k) => { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return Math.round(r); };
 const fact = n => n <= 1 ? 1 : n * fact(n - 1);
 
-// [tag, question, answer]
+// [tag, question, answer, hint, solution]. Every question must stand alone — order is shuffled.
 const CLASSICS = [
-  ["coins", "Expected flips of a fair coin until you see HH?", F(6)],
-  ["coins", "Expected flips until you see HT?", F(4)],
-  ["coins", "Expected flips until HHH?", F(14)],
-  ["coins", "Expected flips until you've seen both heads and tails?", F(3)],
-  ["coins", "Expected number of heads before the first tail?", F(1)],
-  ["logic", "Monty Hall: P(win) if you switch?", F(2, 3)],
-  ["bayes", "A family has two kids, at least one is a boy. P(both boys)?", F(1, 3)],
-  ["bayes", "Disease prevalence 1%. Test is 99% sensitive and 99% specific. You test positive. P(sick)?", F(1, 2)],
-  ["geom", "Break a stick at two uniform random points. P(the three pieces form a triangle)?", F(1, 4)],
-  ["geom", "Three uniform random points on a circle. P(the triangle contains the centre)?", F(1, 4)],
-  ["cont", "X, Y iid Uniform(0,1). E[min(X,Y)]?", F(1, 3)],
-  ["cont", "X, Y iid Uniform(0,1). E[max(X,Y)]?", F(2, 3)],
-  ["cont", "X, Y iid Uniform(0,1). E[|X−Y|]?", F(1, 3)],
-  ["cont", "X, Y, Z iid Uniform(0,1). E[max]?", F(3, 4)],
-  ["cont", "X, Y iid Uniform(0,1). P(X + Y < 1/2)?", F(1, 8)],
-  ["cont", "X, Y iid Uniform(0,1). P(XY < 1/2)? (answer as decimal, 2dp)", [0.5 + 0.5 * Math.log(2), 1]],
-  ["perm", "Shuffle a 52-card deck. Expected number of cards in their original position?", F(1)],
-  ["perm", "Three ants on the corners of a triangle each walk along a random edge. P(no collision)?", F(1, 4)],
-  ["cards", "Deal cards until the first ace. Expected position of that ace?", F(53, 5)],
-  ["cards", "Two cards from a deck. P(same suit)?", F(4, 17)],
-  ["cards", "Two cards from a deck. P(same colour)?", F(25, 51)],
-  ["cards", "Two cards from a deck. P(both aces)?", F(1, 221)],
-  ["cards", "Two cards from a deck. P(a pair)?", F(1, 17)],
-  ["dice", "Roll two dice, you're paid the larger. Fair price?", F(161, 36)],
-  ["dice", "Roll two dice, you're paid the product. Fair price?", F(49, 4)],
-  ["dice", "Roll one die, paid the square of the face. Fair price?", F(91, 6)],
-  ["dice", "Expected rolls of a die to see all six faces?", F(147, 10)],
-  ["dice", "Three dice. P(sum = 10)?", F(1, 8)],
-  ["dice", "Two dice. P(they differ and the larger is 6)?", F(5, 18)],
-  ["dice", "Roll two dice. P(at least one 6 | the sum is 8)?", F(2, 5)],
-  ["risk", "Revolver, 6 chambers, 2 adjacent bullets. Spun once, first pull was blank. P(survive) if you pull again without spinning?", F(3, 4)],
-  ["count", "Squares of any size on a chessboard?", F(204)],
-  ["count", "Diagonals of a decagon?", F(35)],
-  ["count", "Ways to climb 10 stairs taking 1 or 2 steps at a time?", F(89)],
-  ["count", "Handshakes among 12 people, each pair once?", F(66)],
-  ["count", "Last digit of 7^100?", F(1)],
-  ["count", "Last digit of 3^2026?", F(9)],
-  ["count", "Angle between clock hands at 3:15, in degrees?", [15, 2]],
-  ["count", "Rectangles (any size) on a 3×3 grid of squares?", F(36)],
-  ["bayes", "Bag: one fair coin, one double-headed. Pick one, flip: heads. P(it's the fair coin)?", F(1, 3)],
-  ["bayes", "Same bag. Flip the chosen coin twice: HH. P(fair)?", F(1, 5)],
-  ["ev", "Draw from 1–100 uniformly; you can redraw once. Optimal expected value? (decimal ok)", F(63)],
+  ["markov", "Expected flips of a fair coin until you see HH?", F(6),
+   "Markov chain: track only the progress you've made. States: start (S), just saw an H (H). Let s, h = expected flips remaining from each. Each flip costs 1; write one equation per state.",
+   "s = 1 + ½h + ½s, h = 1 + ½·0 + ½s. So h = 1 + s/2 and s = 2 + h → s = 6."],
+  ["markov", "Expected flips of a fair coin until you see HT?", F(4),
+   "Once you have an H, a further H doesn't set you back — you're still waiting on a T.",
+   "Wait for the first H: 2 flips. Then wait for a T: 2 more. Total 4. (Compare HH = 6: there a T resets you.)"],
+  ["markov", "Expected flips of a fair coin until you see HHH?", F(14),
+   "Same as HH with one more state: start, H, HH. A T anywhere sends you back to start.",
+   "s = 1+½h+½s, h = 1+½c+½s, c = 1+½s → s = 14. Pattern: n heads in a row takes 2^(n+1) − 2."],
+  ["coins", "Expected flips of a fair coin until you've seen both heads and tails?", F(3),
+   "The first flip always gives you one side. Then you wait for the other.",
+   "1 + (wait for a p=½ event = 2) = 3."],
+  ["coins", "Flip a fair coin until the first tail. Expected number of heads?", F(1),
+   "How many flips until a tail, on average? How many of those are tails?",
+   "Flips until first tail is geometric with mean 2; exactly one is the tail → 1 head."],
+  ["logic", "Monty Hall: 3 doors, 1 car. You pick, the host opens a goat door, offers a switch. P(win) if you switch?", F(2, 3),
+   "Your first pick is right 1/3 of the time. When does switching win?",
+   "Switching wins exactly when your first pick was wrong: 2/3."],
+  ["bayes", "A family has two kids, at least one is a boy. P(both boys)?", F(1, 3),
+   "List the equally likely families BB, BG, GB, GG, then condition.",
+   "'At least one boy' leaves BB, BG, GB. One of three."],
+  ["bayes", "Disease prevalence 1%. Test is 99% sensitive and 99% specific. You test positive. P(sick)?", F(1, 2),
+   "Sensitive = P(+ | sick). Specific = P(− | healthy). Picture 10,000 people and count the positives.",
+   "100 sick → 99 positive. 9,900 healthy → 99 false positives. 99 / 198 = ½."],
+  ["bayes", "Bag: one fair coin, one double-headed coin. Pick one at random, flip it once: heads. P(it's the fair coin)?", F(1, 3),
+   "Bayes: prior ½ each. P(H | fair) = ½, P(H | double) = 1.",
+   "(½·½) / (½·½ + ½·1) = ¼ / ¾ = 1/3."],
+  ["bayes", "Bag: one fair coin, one double-headed coin. Pick one at random, flip it twice: HH. P(it's the fair coin)?", F(1, 5),
+   "Likelihood of HH: ¼ for fair, 1 for double-headed.",
+   "(½·¼) / (½·¼ + ½·1) = ⅛ / ⅝ = 1/5."],
+  ["geom", "Break a stick at two uniform random points. P(the three pieces form a triangle)?", F(1, 4),
+   "Triangle inequality: it works iff every piece is shorter than ½. Can two pieces both be ≥ ½?",
+   "Each piece is ≥ ½ with prob ¼ and those events are disjoint, so P(fail) = ¾ → ¼."],
+  ["geom", "Three uniform random points on a circle. P(the triangle contains the centre)?", F(1, 4),
+   "It misses the centre iff all three points fit in some semicircle. Fix one point as the 'start' of a clockwise semicircle.",
+   "P(all n in a semicircle) = n / 2^(n−1) = 3/4 for n=3, so ¼ contain the centre."],
+  ["uniform", "X, Y independent, each Uniform(0,1). E[min(X,Y)]?", F(1, 3),
+   "For Z ≥ 0, E[Z] = ∫ P(Z > t) dt. P(min > t) = P(both > t).",
+   "∫₀¹ (1−t)² dt = 1/3. In general n iid uniforms: E[min] = 1/(n+1)."],
+  ["uniform", "X, Y independent, each Uniform(0,1). E[max(X,Y)]?", F(2, 3),
+   "min + max = X + Y.",
+   "E[max] = 1 − E[min] = 2/3. In general n iid uniforms: n/(n+1)."],
+  ["uniform", "X, Y independent, each Uniform(0,1). E[|X−Y|]?", F(1, 3),
+   "|X − Y| = max − min.",
+   "2/3 − 1/3 = 1/3."],
+  ["uniform", "X, Y, Z independent, each Uniform(0,1). E[max(X,Y,Z)]?", F(3, 4),
+   "n random points cut [0,1] into n+1 gaps, all the same size on average.",
+   "4 gaps of ¼ each; the max sits after 3 of them → 3/4."],
+  ["uniform", "X, Y independent, each Uniform(0,1). P(X + Y < ½)?", F(1, 8),
+   "Probability = area of the region inside the unit square.",
+   "A right triangle with legs ½: area ⅛."],
+  ["uniform", "X, Y independent, each Uniform(0,1). P(XY < ½)? (decimal, 2dp)", [0.5 + 0.5 * Math.log(2), 1],
+   "Area under the curve y = 1/(2x) in the unit square. It hits y = 1 at x = ½.",
+   "½ (the strip x < ½) + ∫ from ½ to 1 of 1/(2x) dx = ½ + ½ ln 2 ≈ 0.85."],
+  ["linearity", "Shuffle a 52-card deck. Expected number of cards still in their original position?", F(1),
+   "Linearity of expectation: E[sum] = sum of E, even when things are dependent. Use one indicator per card.",
+   "Each card stays put with prob 1/52; 52 × 1/52 = 1. True for any deck size."],
+  ["counting", "Three ants on the corners of a triangle each walk along a random edge. P(no two collide)?", F(1, 4),
+   "Each ant picks one of 2 directions: 8 equally likely outcomes.",
+   "Only all-clockwise or all-counterclockwise avoid collisions: 2/8."],
+  ["cards", "Deal from a shuffled deck until the first ace. Expected position of that ace?", F(53, 5),
+   "The 4 aces cut the 48 other cards into 5 gaps, each equal in expectation.",
+   "48/5 non-aces before the first ace, plus the ace itself: 53/5 = 10.6."],
+  ["cards", "Two cards from a deck. P(same suit)?", F(4, 17),
+   "The first card can be anything. How many of the remaining 51 match it?",
+   "12/51 = 4/17."],
+  ["cards", "Two cards from a deck. P(same colour)?", F(25, 51),
+   "The first card can be anything. How many of the remaining 51 match it?",
+   "25/51."],
+  ["cards", "Two cards from a deck. P(both aces)?", F(1, 221),
+   "Multiply the conditional probabilities.",
+   "4/52 × 3/51 = 1/13 × 1/17 = 1/221."],
+  ["cards", "Two cards from a deck. P(a pair — same rank)?", F(1, 17),
+   "The first card can be anything. How many of the remaining 51 match its rank?",
+   "3/51 = 1/17."],
+  ["dice", "Roll two dice; you're paid the larger number. Fair price (expected payout)?", F(161, 36),
+   "P(max ≤ k) = (k/6)². Difference consecutive values to get P(max = k).",
+   "P(max = k) = (2k−1)/36. Σ k(2k−1)/36 = 161/36 ≈ 4.47."],
+  ["dice", "Roll two dice; you're paid their product. Fair price?", F(49, 4),
+   "Independent variables: E[XY] = E[X]·E[Y].",
+   "3.5 × 3.5 = 12.25."],
+  ["dice", "Roll one die; you're paid the square of the face. Fair price?", F(91, 6),
+   "E[X²] — just average the six squares.",
+   "(1+4+9+16+25+36)/6 = 91/6 ≈ 15.17. (Note E[X²] ≠ E[X]² = 12.25.)"],
+  ["coupon", "Expected rolls of a die until you've seen all six faces?", F(147, 10),
+   "Coupon collector: with k faces already seen, a new one appears with prob (6−k)/6, so it takes 6/(6−k) rolls on average.",
+   "6/6 + 6/5 + 6/4 + 6/3 + 6/2 + 6/1 = 6 × (1 + ½ + … + ⅙) = 14.7."],
+  ["dice", "Three dice. P(sum = 10)?", F(1, 8),
+   "Count ordered triples. Sums 10 and 11 are the most common, and they're mirror images.",
+   "27 ordered triples / 216 = 1/8."],
+  ["dice", "Two dice. P(they show different numbers and the larger is 6)?", F(5, 18),
+   "Count ordered pairs with exactly one 6.",
+   "(6, x) or (x, 6) with x ≠ 6: 10 of 36 = 5/18."],
+  ["dice", "Two dice sum to 8. P(at least one shows a 6)?", F(2, 5),
+   "Condition by listing: which ordered pairs sum to 8?",
+   "(2,6) (3,5) (4,4) (5,3) (6,2): 2 of 5."],
+  ["counting", "Revolver, 6 chambers, bullets in 2 adjacent chambers. The cylinder was spun once and the first pull was a blank. P(survive) if you pull again without spinning?", F(3, 4),
+   "Number the bullets 1, 2. You're on one of the blanks 3–6. Which of those are followed by another blank?",
+   "From 3,4,5,6 the next chamber is 4,5,6,1: three of four safe → ¾ (spinning would give 4/6)."],
+  ["counting", "Squares of any size on an 8×8 chessboard?", F(204),
+   "A k×k square fits in (9−k)² positions.",
+   "1² + 2² + … + 8² = 204."],
+  ["counting", "Diagonals of a 10-sided polygon?", F(35),
+   "Each vertex connects to every non-neighbour; each diagonal has two ends.",
+   "10 × 7 / 2 = 35."],
+  ["counting", "Ways to climb 10 stairs taking 1 or 2 steps at a time?", F(89),
+   "Your last step was a 1 or a 2: f(n) = f(n−1) + f(n−2).",
+   "Fibonacci: 1, 2, 3, 5, 8, 13, 21, 34, 55, 89."],
+  ["counting", "Handshakes among 12 people, each pair shaking once?", F(66),
+   "Choose the pair.",
+   "C(12, 2) = 12·11/2 = 66."],
+  ["mod", "Last digit of 7^100?", F(1),
+   "Last digits of powers of 7 repeat: 7, 9, 3, 1, …",
+   "Period 4 and 100 ≡ 0 (mod 4) → 1."],
+  ["mod", "Last digit of 3^2026?", F(9),
+   "Last digits of powers of 3 repeat: 3, 9, 7, 1, …",
+   "Period 4 and 2026 ≡ 2 (mod 4) → 9."],
+  ["counting", "Angle between the clock hands at 3:15, in degrees?", [15, 2],
+   "The hour hand moves too: 30° per hour = 0.5° per minute.",
+   "Minute hand at 90°, hour hand at 90° + 15 × 0.5° = 97.5° → 7.5°."],
+  ["counting", "Rectangles (any size) in a 3×3 grid of squares?", F(36),
+   "A rectangle is fixed by choosing 2 of the vertical lines and 2 of the horizontal lines. How many lines each way?",
+   "C(4,2) × C(4,2) = 36."],
+  ["optimal stopping", "Draw uniformly from 1–100; you may throw it back and redraw once (must keep the second). Expected value with optimal play?", F(63),
+   "Throw back anything worse than what a fresh draw is worth on average.",
+   "A fresh draw is worth 50.5, so keep 51–100 (avg 75.5). ½·75.5 + ½·50.5 = 63."],
 ];
 
 // Generators: endless supply, answers computed so they can't be wrong.
 const GEN = [
-  () => { const k = ri(2, 12); return ["dice", `Two dice. P(sum = ${k})?`, F(6 - Math.abs(k - 7), 36)]; },
-  () => { const n = ri(2, 4); return ["dice", `P(at least one 6 in ${n} rolls)?`, F(6 ** n - 5 ** n, 6 ** n)]; },
-  () => { const n = ri(3, 8), k = ri(0, n); return ["coins", `${n} fair coin flips. P(exactly ${k} heads)?`, F(C(n, k), 2 ** n)]; },
-  () => { const n = pick([4, 6, 8, 10, 12, 20]);
+  () => { const k = ri(2, 12), w = 6 - Math.abs(k - 7);
+    return ["dice", `Two dice. P(sum = ${k})?`, F(w, 36), "Count ordered pairs (a, b). 7 has the most: 6.",
+      `${w} ordered pair${w > 1 ? "s" : ""} of 36 → ${fmtF(F(w, 36))}.`]; },
+  () => { const n = ri(2, 4);
+    return ["dice", `Roll a die ${n} times. P(at least one 6)?`, F(6 ** n - 5 ** n, 6 ** n), "'At least one' → use the complement: no 6 at all.",
+      `1 − (5/6)^${n} = (${6 ** n} − ${5 ** n})/${6 ** n}.`]; },
+  () => { const n = ri(3, 8), k = ri(0, n);
+    return ["binomial", `${n} fair coin flips. P(exactly ${k} heads)?`, F(C(n, k), 2 ** n), "Number of ways to choose which flips are heads, × probability of each sequence.",
+      `C(${n},${k}) = ${C(n, k)} sequences, each with prob 1/${2 ** n}.`]; },
+  () => { const n = pick([4, 6, 8, 10, 12, 20]), m = (n + 1) / 2;
     // One optional reroll: keep any face above the reroll value (n+1)/2.
     let s = 0; for (let f = 1; f <= n; f++) s += Math.max(2 * f, n + 1);
-    return ["ev", `Roll a d${n}, paid the face. You may reroll once (must keep the reroll). Fair price?`, F(s, 2 * n)]; },
-  () => { const n = pick([6, 8, 10, 12, 20]), m = ri(1, 3); return ["ev", `Expected rolls of a d${n} until one of ${m} specific face${m > 1 ? "s" : ""} appears?`, F(n, m)]; },
-  () => { const n = ri(6, 14), k = ri(2, 4); return ["count", `${n} choose ${k}?`, F(C(n, k))]; },
+    return ["optimal stopping", `Roll a ${n}-sided die, paid the face. You may reroll once (must keep the reroll). Fair price?`, F(s, 2 * n),
+      `Reroll whenever your face is below what a fresh roll is worth: ${m}.`,
+      `Keep ${Math.floor(m) + 1}–${n} (avg ${(Math.floor(m) + 1 + n) / 2}) half the time, else get ${m} → ${fmtF(F(s, 2 * n))}.`]; },
+  () => { const n = pick([6, 8, 10, 12, 20]), m = ri(1, 3);
+    return ["geometric", `Roll a ${n}-sided die until you hit one of ${m} specific face${m > 1 ? "s" : ""}. Expected rolls?`, F(n, m),
+      "Geometric distribution: an event with probability p takes 1/p tries on average.", `p = ${m}/${n} → ${fmtF(F(n, m))}.`]; },
+  () => { const n = ri(6, 14), k = ri(2, 4);
+    return ["counting", `${n} choose ${k}?`, F(C(n, k)), "n·(n−1)·…(k terms) / k!. Cancel before multiplying.",
+      `${Array.from({ length: k }, (_, i) => n - i).join("·")} / ${k}! = ${C(n, k)}.`]; },
   () => { const w = pick(["LEVEL", "BANANA", "COFFEE", "STATS", "ALPHA", "PEPPER", "LETTER", "SETTEE", "PAPAYA"]);
     const cnt = {}; for (const c of w) cnt[c] = (cnt[c] || 0) + 1;
-    const d = Object.values(cnt).reduce((p, v) => p * fact(v), 1);
-    return ["count", `Distinct arrangements of the letters of ${w}?`, F(fact(w.length) / d)]; },
-  () => { const N = ri(5, 20), a = ri(1, N - 1); return ["walk", `Fair ±$1 bets, you start with $${a} and stop at $0 or $${N}. P(reach $${N})?`, F(a, N)]; },
-  () => { const x = pick([10, 20, 25, 30, 40, 50]); return ["pct", `A stock rises ${x}% then falls ${x}%. Net change in %?`, F(-x * x, 100)]; },
-  () => { const n = ri(25, 250); let z = 0; for (let p = 5; p <= n; p *= 5) z += Math.floor(n / p); return ["count", `Trailing zeros of ${n}!?`, F(z)]; },
+    const reps = Object.entries(cnt).filter(([, v]) => v > 1);
+    const d = reps.reduce((p, [, v]) => p * fact(v), 1);
+    return ["counting", `Distinct arrangements of the letters of ${w}?`, F(fact(w.length) / d),
+      "Arrange all letters as if distinct, then divide out the swaps of identical letters.",
+      `${w.length}! / (${reps.map(([c, v]) => `${v}! for ${c}`).join(", ")}) = ${fact(w.length)}/${d} = ${fact(w.length) / d}.`]; },
+  () => { const N = ri(5, 20), a = ri(1, N - 1);
+    return ["martingale", `Fair ±$1 coin-flip bets. You start with $${a} and stop at $0 or $${N}. P(you reach $${N})?`, F(a, N),
+      "In a fair game your expected bankroll never changes (a martingale), including at the moment you stop.",
+      `E[final] = P·${N} + (1−P)·0 = ${a} → P = ${a}/${N}.`]; },
+  () => { const x = pick([10, 20, 25, 30, 40, 50]);
+    return ["pct", `A stock rises ${x}% then falls ${x}%. Net change, in %?`, F(-x * x, 100), "(1 + x)(1 − x) = 1 − x².",
+      `1 − ${x / 100}² = 1 − ${x * x / 10000} → ${-x * x / 100}%.`]; },
+  () => { const n = ri(25, 250), parts = [];
+    for (let p = 5; p <= n; p *= 5) parts.push(Math.floor(n / p));
+    const z = parts.reduce((a, b) => a + b, 0);
+    return ["counting", `Trailing zeros of ${n}! (n factorial)?`, F(z), "Each zero needs a 2×5 and 2s are plentiful, so count factors of 5: ⌊n/5⌋ + ⌊n/25⌋ + ⌊n/125⌋ …",
+      `${parts.join(" + ")} = ${z}.`]; },
   () => { const p = pick([55, 60, 65, 70]), b = pick([1, 2, 3]);
-    return ["kelly", `You win ${p}% of the time at ${b}:1 odds. Kelly fraction of bankroll? (decimal)`, F(p * b - (100 - p), 100 * b)]; },
-  () => { const k = ri(2, 6); return ["coins", `P(first head appears on flip ${k})?`, F(1, 2 ** k)]; },
-  () => { const x = ri(31, 99); return ["arith", `${x}²?`, F(x * x)]; },
-  () => { const d = ri(1, 9); return ["arith", `${100 - d} × ${100 + d}?`, F(10000 - d * d)]; },
-  () => { const r = pick([2, 3, 4, 5]); return ["series", `1 + 1/${r} + 1/${r}² + 1/${r}³ + … ?`, F(r, r - 1)]; },
+    return ["kelly", `You win a bet ${p}% of the time; it pays ${b}:1 (win $${b} per $1 risked). Kelly fraction of bankroll? (decimal)`, F(p * b - (100 - p), 100 * b),
+      "Kelly bets the fraction that maximises long-run growth: f = p − q/b, with q = 1 − p and b the net odds.",
+      `${p / 100} − ${(100 - p) / 100}/${b} = ${+((p * b - (100 - p)) / (100 * b)).toFixed(4)}.`]; },
+  () => { const k = ri(2, 6);
+    return ["geometric", `Flip a fair coin repeatedly. P(the first head comes on flip ${k})?`, F(1, 2 ** k), `That means ${k - 1} tails, then a head.`,
+      `(½)^${k} = 1/${2 ** k}.`]; },
+  () => { const x = ri(31, 99), r = Math.round(x / 10) * 10, d = x - r;
+    return ["arith", `${x}²?`, F(x * x), "Square from a nearby round number: (r + d)² = r² + 2rd + d².",
+      `${r}² ${d < 0 ? "−" : "+"} 2·${r}·${Math.abs(d)} + ${d * d} = ${r * r} ${d < 0 ? "−" : "+"} ${Math.abs(2 * r * d)} + ${d * d} = ${x * x}.`]; },
+  () => { const d = ri(1, 9);
+    return ["arith", `${100 - d} × ${100 + d}?`, F(10000 - d * d), "Difference of squares: (a − b)(a + b) = a² − b².", `100² − ${d}² = ${10000 - d * d}.`]; },
+  () => { const r = pick([2, 3, 4, 5]);
+    return ["series", `1 + 1/${r} + 1/${r}² + 1/${r}³ + … (forever)?`, F(r, r - 1), "Geometric series with ratio q: 1 + q + q² + … = 1/(1 − q).",
+      `1/(1 − 1/${r}) = ${r}/${r - 1}.`]; },
   () => { const n = ri(2, 3), s = pick([6, 4]);
     // E[max of n d_s] by summing P(max >= k).
     let num = 0; for (let k = 1; k <= s; k++) num += s ** n - (k - 1) ** n;
-    return ["dice", `Roll ${n} d${s}. Expected maximum?`, F(num, s ** n)]; },
+    return ["dice", `Roll ${n} ${s}-sided dice. Expected maximum?`, F(num, s ** n),
+      "For a positive integer variable, E[M] = Σₖ P(M ≥ k). And P(max < k) = ((k−1)/s)^n.",
+      `Σ (1 − ((k−1)/${s})^${n}) for k = 1…${s} = ${fmtF(F(num, s ** n))} ≈ ${(num / s ** n).toFixed(2)}.`]; },
 ];
 
 const toNum = ([n, d]) => n / d;
@@ -145,13 +270,15 @@ let seen = store.get("quant.seen", []);
 let cur, input = "", t0, locked = false;
 
 function next() {
-  const fresh = CLASSICS.map((_, i) => i).filter(i => !seen.includes(i));
-  if (fresh.length && Math.random() < 0.45) {
+  let fresh = CLASSICS.map((_, i) => i).filter(i => !seen.includes(i));
+  if (!fresh.length) { seen = []; fresh = CLASSICS.map((_, i) => i); }
+  if (Math.random() < 0.45) {
     const i = pick(fresh); seen.push(i); store.set("quant.seen", seen); cur = CLASSICS[i];
   } else cur = pick(GEN)();
-  if (!fresh.length && seen.length) { seen = []; store.set("quant.seen", seen); }
   input = ""; locked = false; t0 = Date.now();
   $("tag").textContent = cur[0]; $("q").textContent = cur[1]; $("msg").textContent = "";
+  $("hint").textContent = cur[3]; $("hint").classList.add("hidden"); $("hintBtn").disabled = false;
+  $("sol").classList.add("hidden");
   render();
 }
 function render() {
@@ -160,31 +287,31 @@ function render() {
   $("stats").textContent = `solved ${stats.solved} · streak ${stats.streak} · best ${stats.best}${avg}`;
 }
 function save() { store.set("quant.stats", stats); }
+// Both a solve and a skip end on the derivation; ✓ moves on so there's time to read it.
+function reveal(msg) {
+  locked = true; $("msg").textContent = msg; $("hintBtn").disabled = true;
+  $("sol").textContent = cur[4]; $("sol").classList.remove("hidden");
+}
 function key(k) {
-  if (locked) return;
+  if (locked) { if (k === "✓" || k === "skip") next(); return; }
   if (k === "⌫") input = input.slice(0, -1);
   else if (k === "skip") {
-    stats.skipped++; stats.streak = 0; save(); locked = "skip";
-    $("msg").innerHTML = `answer: <span style="color:var(--warn)">${fmtF(cur[2])}</span> · tap ✓`;
-    return;
+    stats.skipped++; stats.streak = 0; save();
+    return reveal(`answer: ${fmtF(cur[2])} · ✓ for next`);
   } else if (k === "✓") {
     if (correct(input, cur[2])) {
       const ms = Date.now() - t0;
       stats.solved++; stats.streak++; stats.ms += ms; stats.best = Math.max(stats.best, stats.streak); save();
-      locked = true; $("ans").className = "ok";
-      $("msg").textContent = `${(ms / 1000).toFixed(1)}s` + (fmtF(cur[2]) !== input ? ` · exact ${fmtF(cur[2])}` : "");
-      setTimeout(next, 900);
-      return;
+      render(); $("ans").className = "ok";
+      return reveal(`${(ms / 1000).toFixed(1)}s` + (fmtF(cur[2]) !== input ? ` · exact ${fmtF(cur[2])}` : "") + " · ✓ for next");
     }
     stats.streak = 0; save();
-    $("ans").className = "bad"; $("msg").textContent = "no"; return;
+    $("ans").className = "bad"; $("msg").textContent = "no — try again, hint, or skip"; return;
   } else if (input.length < 12) input += k === "−" ? "-" : k;
   render();
 }
-makePad($("pad"), ["7", "8", "9", "⌫", "4", "5", "6", "/", "1", "2", "3", "−", ".", "0", "skip", "✓"], k => {
-  if (locked === "skip") { if (k === "✓" || k === "skip") next(); return; }
-  key(k);
-});
+$("hintBtn").onclick = () => { $("hint").classList.remove("hidden"); $("hintBtn").disabled = true; };
+makePad($("pad"), ["7", "8", "9", "⌫", "4", "5", "6", "/", "1", "2", "3", "−", ".", "0", "skip", "✓"], key);
 next();
 </script>
 </body>
