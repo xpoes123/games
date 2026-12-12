@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1a1b26" />
+<title>pineapple</title>
+<link rel="stylesheet" href="/shared/tokyo-night.css" />
+<link rel="stylesheet" href="/shared/duo.css" />
+<style>
+  #of { display:flex; flex-direction:column; gap:10px; }
+  .bar { display:flex; justify-content:space-between; align-items:baseline; font-size:13px; color:var(--muted); }
+  .bar b { color:var(--text); }
+  .pos { color:var(--green) !important; } .neg { color:var(--red) !important; }
+  .tag { color:var(--purple); font-size:12px; margin-left:6px; }
+  .rows { display:grid; gap:6px; }
+  .row { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; border-radius:10px; padding:4px; position:relative; }
+  .row.top { grid-template-columns:repeat(5,1fr); }
+  .row.top > :first-child { grid-column-start:2; }
+  .row.tgt { background:var(--surface-2); outline:1px dashed var(--blue); cursor:pointer; }
+  .opp { max-width:250px; margin:0 auto; width:100%; }
+  .opp .row { gap:3px; padding:2px; }
+  .lbl { position:absolute; right:4px; bottom:-2px; font-size:11px; color:var(--muted); background:var(--bg);
+         padding:0 4px; border-radius:4px; white-space:nowrap; }
+  .lbl.w { color:var(--green); } .lbl.l { color:var(--red); }
+  .c { aspect-ratio:5/7; border-radius:7px; background:#e7e9f3; border:1px solid var(--line);
+       display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1;
+       font-weight:700; font-size:20px; user-select:none; -webkit-user-select:none; }
+  .c .s { font-size:18px; margin-top:2px; }
+  .opp .c { font-size:12px; border-radius:4px; } .opp .c .s { font-size:11px; margin-top:0; }
+  .c.slot { background:transparent; border:1px dashed var(--line); }
+  .c.back { background:var(--surface); }
+  .c.s-s { color:#1a1b26; } .c.s-h { color:#d0314f; } .c.s-d { color:#2f6fdb; } .c.s-c { color:#2e8b3e; }
+  .c.jk { color:#8a4fd8; }
+  .c.pend { outline:3px solid var(--yellow); outline-offset:-1px; }
+  .c.sel { transform:translateY(-6px); outline:3px solid var(--blue); outline-offset:-1px; }
+  .c.burn { opacity:.35; }
+  .hand { display:grid; grid-template-columns:repeat(5,1fr); gap:5px; min-height:40px; }
+  .hand.big { grid-template-columns:repeat(6,1fr); }
+  .hand .c { cursor:pointer; transition:transform .12s ease; }
+  .tip { text-align:center; color:var(--muted); font-size:14px; min-height:20px; }
+  .acts { display:grid; grid-template-columns:auto 1fr; gap:8px; }
+  .acts .btn.quiet { width:auto; }
+  .waiting { text-align:center; color:var(--muted); padding:14px 0; animation:breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity:.45; } }
+  .res-big { font-size:56px; font-weight:700; text-align:center; line-height:1; }
+  .lines { display:grid; grid-template-columns:auto 1fr 1fr; gap:4px 10px; font-size:13px; }
+  .lines .h { color:var(--muted); }
+  .burned { display:flex; gap:4px; justify-content:center; }
+  .burned .c { width:30px; font-size:12px; border-radius:4px; } .burned .c .s { font-size:11px; margin-top:0; }
+</style>
+</head>
+<body>
+<div id="duo"></div>
+<script src="/shared/duo.js"></script>
+<script>
+const E = Duo.esc;
+const ROWS = ["top", "mid", "bot"], CAP = { top: 3, mid: 5, bot: 5 };
+const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
+const RANKS = "23456789TJQKA";
+const rk = c => c[0] === "X" ? 99 : RANKS.indexOf(c[0]);
+
+let pending = {}, sel = null, handKey = "", sending = false, bySuit = false;
+
+function card(c, cls = "", attrs = "") {
+  if (c === "??") return `<div class="c back ${cls}"></div>`;
+  if (c[0] === "X") return `<div class="c jk ${cls}" ${attrs}>★<span class="s">JK</span></div>`;
+  return `<div class="c s-${c[1]} ${cls}" ${attrs}>${c[0] === "T" ? "10" : c[0]}<span class="s">${SUIT[c[1]]}</span></div>`;
+}
+const slot = () => `<div class="c slot"></div>`;
+const signed = n => (n > 0 ? "+" : "") + n;
+const cls = n => n > 0 ? "pos" : n < 0 ? "neg" : "";
+
+function sortHand(h) {
+  return [...h].sort((a, b) => bySuit && a[0] !== "X" && b[0] !== "X" && a[1] !== b[1]
+    ? "shdc".indexOf(a[1]) - "shdc".indexOf(b[1]) : rk(b) - rk(a));
+}
+
+function boardHTML(board, { mine = false, res = null, rowRes = null, targets = false } = {}) {
+  return ROWS.map((r, i) => {
+    const placed = board[r].map(c => card(c));
+    const pend = mine ? Object.keys(pending).filter(c => pending[c] === r).map(c => card(c, "pend", `data-pend="${c}"`)) : [];
+    const all = [...placed, ...pend];
+    while (all.length < CAP[r]) all.push(slot());
+    const open = targets && sel && board[r].length + pend.length < CAP[r];
+    let lbl = "";
+    if (res) {
+      const roy = res.royalties[i] ? ` +${res.royalties[i]}` : "";
+      const w = rowRes ? (rowRes[i] > 0 ? "w" : rowRes[i] < 0 ? "l" : "") : "";
+      lbl = `<span class="lbl ${w}">${E(res.names[i])}${roy}</span>`;
+    }
+    return `<div class="row ${r} ${open ? "tgt" : ""}" ${mine ? `data-row="${r}"` : ""}>${all.join("")}${lbl}</div>`;
+  }).join("");
+}
+
+function render(g, st) {
+  sending = false;
+  const me = g.me, opp = g.opp, them = E(Duo.them());
+  const hk = me.hand.join(",");
+  if (hk !== handKey) { handKey = hk; pending = {}; sel = null; }
+  const pc = Object.keys(pending).length;
+  const left = me.hand.filter(c => !(c in pending));
+  const R = g.over ? g.result : null;
+
+  let acts = "", tip = "";
+  if (g.over) {
+    tip = R.points ? `${R.points > 0 ? "you win" : them + " wins"} ${Math.abs(R.points)}` : "push";
+  } else if (me.hand.length) {
+    const burn = me.hand.length - me.need;
+    tip = sel ? "tap a row" : pc === me.need ? (burn ? `the other ${burn === 1 ? "card burns" : burn + " burn"}` : "")
+        : `place ${me.need - pc} more${burn ? ` · ${burn} burn${burn > 1 ? "" : "s"}` : ""}`;
+    acts = `<div class="acts"><button class="btn quiet" id="aSort">${bySuit ? "by rank" : "by suit"}</button>
+      <button class="btn primary" id="aSet" ${pc === me.need ? "" : "disabled"}>Set</button></div>`;
+  } else {
+    acts = `<div class="waiting">${opp.thinking ? `${them} is placing…` : "dealing…"}</div>`;
+  }
+
+  document.getElementById("duo-game").innerHTML = `<div id="of">
+    <div class="bar"><span>hand ${g.hand_no}</span>
+      <span>you <b class="${cls(g.totals[0])}">${signed(g.totals[0])}</b> · ${them} <b class="${cls(g.totals[1])}">${signed(g.totals[1])}</b></span></div>
+    <div class="bar"><span>${them}${opp.fl ? `<span class="tag">fantasyland</span>` : ""}${R && R.opp.foul ? `<span class="tag neg">fouled</span>` : ""}</span>
+      <span>${!g.over && opp.thinking ? "placing…" : ""}</span></div>
+    <div class="rows opp">${boardHTML(opp.board, { res: R && R.opp })}</div>
+    <div class="bar"><span>you${me.fl ? `<span class="tag">fantasyland · ${me.fl} cards</span>` : ""}${R && R.me.foul ? `<span class="tag neg">fouled</span>` : ""}</span><span></span></div>
+    <div class="rows">${boardHTML(me.board, { mine: true, res: R && R.me, rowRes: R && R.rows, targets: true })}</div>
+    <div class="tip">${tip}</div>
+    <div class="hand ${me.hand.length > 5 ? "big" : ""}">${sortHand(left).map(c => card(c, sel === c ? "sel" : "", `data-c="${c}"`)).join("")}</div>
+    ${acts}
+    ${me.discards.length ? `<div class="bar"><span>burned</span><span></span></div><div class="burned">${me.discards.map(c => card(c, "burn")).join("")}</div>` : ""}
+  </div>`;
+
+  const again = () => render(Duo.state.game, Duo.state);
+  document.querySelectorAll("[data-c]").forEach(el => el.onclick = () => {
+    if (sending) return;
+    sel = sel === el.dataset.c ? null : el.dataset.c; again();
+  });
+  document.querySelectorAll("[data-pend]").forEach(el => el.onclick = e => {
+    if (sel || sending) return;  // with a card selected, a tap anywhere on the row places it
+    e.stopPropagation();
+    delete pending[el.dataset.pend]; again();
+  });
+  document.querySelectorAll("[data-row]").forEach(el => el.onclick = () => {
+    const r = el.dataset.row;
+    if (!sel || sending || g.over) return;
+    if (me.board[r].length + Object.values(pending).filter(x => x === r).length >= CAP[r]) { Duo.toast(`${r === "mid" ? "middle" : r === "bot" ? "bottom" : "top"} is full`); return; }
+    if (pc >= me.need) { Duo.toast(`only ${me.need} this round · tap a yellow card to take it back`); return; }
+    pending[sel] = r;
+    sel = null;
+    // Auto-pick the next card so placing a 13-card fantasyland is tap-row, tap-row.
+    const rest = sortHand(me.hand.filter(c => !(c in pending)));
+    if (Object.keys(pending).length < me.need && me.hand.length - me.need === 0 && rest.length) sel = rest[0];
+    again();
+  });
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  on("aSort", () => { bySuit = !bySuit; again(); });
+  on("aSet", () => {
+    if (sending) return;
+    sending = true;
+    if (!Duo.act({ do: "set", place: pending })) { sending = false; again(); }
+    else document.getElementById("aSet").disabled = true;
+  });
+}
+
+function overHTML(g) {
+  const R = g.result, them = E(Duo.them());
+  const mark = n => n > 0 ? "✓" : n < 0 ? "✗" : "=";
+  const line = (lbl, i) => `<span class="h">${lbl}</span><span>${mark(R.rows[i])} ${E(R.me.names[i])}</span><span class="muted">${E(R.opp.names[i])}</span>`;
+  const fl = [R.next_fl[0] ? `you're in fantasyland next hand (${R.next_fl[0]} cards)` : "",
+              R.next_fl[1] ? `${them} is in fantasyland next hand` : ""].filter(Boolean);
+  const roy = [R.me, R.opp].map(e => e.royalties.reduce((a, b) => a + b, 0));
+  return `<h2>${R.points > 0 ? "you win the hand" : R.points < 0 ? them + " wins the hand" : "push"}</h2>
+    <div class="res-big ${cls(R.points)}">${signed(R.points)}</div>
+    <div class="lines"><span></span><span class="h">you${R.me.foul ? " · <b class='neg'>fouled</b>" : ""}</span>
+      <span class="h">${them}${R.opp.foul ? " · <b class='neg'>fouled</b>" : ""}</span>
+      ${line("top", 0)}${line("mid", 1)}${line("bot", 2)}
+      <span class="h">roy</span><span>+${roy[0]}</span><span class="muted">+${roy[1]}</span></div>
+    ${R.scoop ? `<div class="center ${cls(R.scoop)}">${R.scoop > 0 ? "scoop +3" : "scooped −3"}</div>` : ""}
+    ${fl.map(t => `<div class="center" style="color:var(--purple)">${t}</div>`).join("")}
+    <div class="center muted">match: you <b class="${cls(g.totals[0])}">${signed(g.totals[0])}</b></div>`;
+}
+
+Duo.init({
+  slug: "ofc", title: "pineapple", tagline: "open-face chinese poker for two · pineapple · two jokers",
+  againLabel: "Next hand",
+  render,
+  onError: () => { sending = false; if (Duo.state && Duo.state.game) render(Duo.state.game, Duo.state); },
+  hint: (g, st) => (g.hand_no === 1 && !g.over && !(st.tally && st.tally.games > 0) && g.me.board.bot.length + g.me.board.mid.length + g.me.board.top.length < 5)
+    ? "Tap a card, then a row. Bottom must beat middle, middle must beat top, or you foul. ★ is wild." : "",
+  tally: (t, names) => `hands <b>${E(names[0])}</b> ${t.a_wins}–${t.b_wins} <b>${E(names[1])}</b>`,
+  over: g => overHTML(g),
+  overDelay: 1400,
+});
+</script>
+</body>
+</html>
