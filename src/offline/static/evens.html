@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>evens</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* names the SharpLab board renderers expect */
+  :root { --text:var(--fg); --surface:var(--panel); --surface-2:#2f344d; --line:var(--border); --line-2:var(--border);
+          --ok:var(--good); --info:#7dcfff; --radius-lg:0;
+          --cat-1:#f7768e; --cat-2:#ff9e64; --cat-3:#e0af68; --cat-4:#9ece6a; --cat-5:#7aa2f7; --cat-6:#bb9af7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>evens <a href="./">← menu</a></h1>
+  <div id="shell"></div>
+  <p class="muted" style="font-size:.8rem">Projective set. Pick cards so every colour shows up an even number of times; the lights show which are odd. There is always a set on the table. Clear the deck.</p>
+</main>
+<script src="gen.js"></script>
+<script src="puzzle.js"></script>
+<script src="evens_board.js"></script>
+<script>
+puzzle({ id: "evens", levels: { "4 colours": 4, "5 colours": 5, "6 colours": 6 }, level: "6 colours", make: genEvens, ...DailyRenderers.evens });
+</script>
+</body>
+</html>

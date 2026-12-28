@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>unlock</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  /* names the SharpLab board renderers expect */
+  :root { --text:var(--fg); --surface:var(--panel); --surface-2:#2f344d; --line:var(--border); --line-2:var(--border);
+          --ok:var(--good); --info:#7dcfff; --radius-lg:0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>unlock <a href="./">← menu</a></h1>
+  <div id="shell"></div>
+  <p class="muted" style="font-size:.8rem">Redraw the pattern exactly, in one path. You can't land on a used dot but you can cross one; crossing an unused dot picks it up.</p>
+</main>
+<script src="gen.js"></script>
+<script src="puzzle.js"></script>
+<script src="unlock_board.js"></script>
+<script>
+puzzle({ id: "unlock", levels: { easy: "easy", medium: "medium", hard: "hard" }, level: "easy", make: genUnlock, ...DailyRenderers.unlock });
+</script>
+</body>
+</html>

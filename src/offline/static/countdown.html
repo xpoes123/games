@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>countdown</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #target { text-align:center; font-size:2.6rem; font-weight:700; }
+  #cards { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin:.5rem 0 .75rem; }
+  #cards button, #cards span { font-size:1.6rem; font-weight:700; padding:1rem 0; }
+  #cards button.win { border-color:var(--good); color:var(--good); }
+  #ops { display:grid; grid-template-columns:repeat(4,1fr); gap:.5rem; }
+  #ops button { font-size:1.6rem; padding:.7rem 0; }
+  #ctl { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-top:.5rem; }
+  #steps { min-height:1.5em; margin-top:.75rem; text-align:center; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>countdown <a href="./">← menu</a></h1>
+  <div id="shell"></div>
+  <p class="muted" style="font-size:.8rem">Hit the target exactly. Tap number, operator, number. Use as many as you like, once each. Positive whole numbers only, division must be exact.</p>
+</main>
+<script src="gen.js"></script>
+<script src="puzzle.js"></script>
+<script>
+function mount(el, board, cb) {
+  let cards = board.numbers.slice(), hist = [], steps = [], pick = null, op = null, done = false, note = "";
+  el.innerHTML = `<div id="target">${board.target}</div><div id="cards"></div><div id="ops"></div>
+    <div id="ctl"><button id="undo">undo</button><button id="reset">reset</button><button id="give">give up</button></div><div id="steps"></div>`;
+  const $ = id => document.getElementById(id);
+  function render() {
+    $("cards").innerHTML = cards.map((c, i) => c === null ? "<span>&nbsp;</span>"
+      : `<button data-i="${i}" class="${i === pick ? "sel" : ""} ${done && c === board.target ? "win" : ""}">${c}</button>`).join("");
+    $("ops").innerHTML = Object.keys(CD_OPS).map(o =>
+      `<button data-o="${o}" class="${o === op ? "sel" : ""}" ${pick === null || done ? "disabled" : ""}>${o}</button>`).join("");
+    for (const b of ["undo", "reset"]) $(b).disabled = done || !hist.length;
+    $("give").disabled = done;
+    $("steps").textContent = note || steps.join(" · ");
+  }
+  $("cards").onclick = e => {
+    if (e.target.dataset.i === undefined || done) return;
+    const i = +e.target.dataset.i; note = "";
+    if (pick === null || op === null || i === pick) { pick = i === pick ? null : i; op = null; return render(); }
+    const a = cards[pick], b = cards[i], v = CD_OPS[op](a, b);
+    if (v === null) { note = op === "÷" ? `${a} ÷ ${b} isn’t whole` : `${a} − ${b} isn’t positive`; op = null; return render(); }
+    hist.push(cards.slice()); steps.push(`${a} ${op} ${b} = ${v}`);
+    cards[i] = v; cards[pick] = null; pick = i; op = null;
+    if (v === board.target) { done = true; pick = null; cb.onSolved(); }
+    render();
+  };
+  $("ops").onclick = e => { if (e.target.dataset.o) { op = e.target.dataset.o; note = ""; render(); } };
+  $("undo").onclick = () => { cards = hist.pop(); steps.pop(); pick = op = null; note = ""; render(); };
+  $("reset").onclick = () => { cards = board.numbers.slice(); hist = []; steps = []; pick = op = null; note = ""; render(); };
+  $("give").onclick = () => { done = true; pick = op = null; cb.onGiveUp(`${board._witness} = ${board.target}`); render(); };
+  render();
+}
+puzzle({ id: "countdown", levels: { easy: "easy", medium: "medium", hard: "hard" }, level: "easy", make: genCountdown, mount });
+</script>
+</body>
+</html>
