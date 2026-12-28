@@ -13,3 +13,8 @@ def test_every_precached_file_is_served():
     c = TestClient(app)
     for f in re.findall(r'"([^"]+)"', files):
         assert c.get(f"/offline/{f.removeprefix('./')}").status_code == 200, f
+
+
+def test_home_worker_is_served_from_root():
+    r = TestClient(app).get("/sw.js")
+    assert r.status_code == 200 and "javascript" in r.headers["content-type"]
