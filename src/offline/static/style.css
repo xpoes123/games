@@ -20,3 +20,8 @@ ul.menu { list-style:none; padding:0; margin:0; display:grid; gap:.75rem; }
 ul.menu a { display:block; padding:1rem 1.25rem; background:var(--panel); border:1px solid var(--border);
             color:var(--fg); text-decoration:none; }
 ul.menu .blurb { color:var(--muted); font-size:.85rem; }
+ul.menu summary { padding:1rem 1.25rem; background:var(--panel); border:1px solid var(--border); cursor:pointer; list-style:none; position:relative; }
+ul.menu summary::-webkit-details-marker { display:none; }
+ul.menu summary::after { content:"+"; position:absolute; right:1.25rem; top:1rem; color:var(--muted); }
+ul.menu details[open] > summary::after { content:"−"; }
+ul.menu details ul { margin:.75rem 0 0 1rem; }

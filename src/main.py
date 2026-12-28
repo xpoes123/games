@@ -120,7 +120,7 @@ LANDING_HTML = """<!doctype html>
       </a></li>
       <li><a href="/offline/">
         <div class="name">offline (subway mode)</div>
-        <div class="blurb">solo zetamac + math 24; add to home screen, works with no signal</div>
+        <div class="blurb">solo puzzles, drills and market games; add to home screen, works with no signal</div>
       </a></li>
     </ul>
   </main>
