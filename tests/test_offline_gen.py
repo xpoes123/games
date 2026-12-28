@@ -8,11 +8,13 @@ import pytest
 
 GEN = Path(__file__).parent.parent / "src/offline/static/gen.js"
 RUN = """
-const out = { cd: [], ul: [], ev: [] };
+const out = { cd: [], ul: [], ev: [], set: genSet(81).deck, set27: genSet(27).deck.map(setDigits), sets: 0 };
 for (const l of ["easy", "medium", "hard"]) for (let i = 0; i < 5; i++) {
   out.cd.push(genCountdown(l)); out.ul.push(genUnlock(l));
 }
 for (const k of [4, 5, 6]) out.ev.push(genEvens(k));
+for (let a = 0; a < 81; a++) for (let b = a + 1; b < 81; b++) for (let c = b + 1; c < 81; c++)
+  if (findSet([a, b, c])) out.sets++;
 console.log(JSON.stringify(out));
 """
 
@@ -39,3 +41,6 @@ def test_boards_are_solvable():
         assert drawn == {tuple(e) for e in b["edges"]}
     for b in out["ev"]:
         assert sorted(b["deck"]) == list(range(1, 2 ** b["k"]))
+    assert sorted(out["set"]) == list(range(81))
+    assert len(out["set27"]) == 27 and all(d[3] == 0 for d in out["set27"])
+    assert out["sets"] == 1080  # known count: 81 * 80 / 6
