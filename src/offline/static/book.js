@@ -80,7 +80,7 @@ function makeLine(good, [lo, hi]) {
     return { ...pr, sides, best: good ? top : -1 };
   }
 }
-const ROUNDS = 20, TRAPS = 8;
+const ROUNDS = 10, TRAPS = 4;
 function makeSession(level) {
   const kinds = Array.from({ length: ROUNDS }, (_, i) => i >= TRAPS);
   for (let i = ROUNDS - 1; i > 0; i--) { const j = rnd(i + 1); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
