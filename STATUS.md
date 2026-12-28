@@ -1,7 +1,7 @@
 # Status
 
 ## Now
-- Offline PWA (`/offline/`): added countdown, evens (projective set) and unlock, ported from SharpLab; plus set. Quant + make a market live in a Market folder.
+- Offline PWA (`/offline/`): added countdown, evens (projective set) and unlock, ported from SharpLab; plus set. Quant, beat the book (bet sizing) and make a market live in a Market folder.
 
 ## Next
 1. Decaying K-factor for chess Elo

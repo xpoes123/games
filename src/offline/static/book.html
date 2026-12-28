@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>beat the book</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #stats, #line { text-align:center; color:var(--muted); }
+  #line { display:flex; justify-content:space-between; margin-top:.75rem; }
+  #clock { height:4px; background:var(--panel); margin:.4rem 0 .9rem; } #clock div { height:100%; background:var(--accent); }
+  #clock.low div { background:var(--bad); }
+  #q { font-size:1.25rem; min-height:3.2em; }
+  #sides { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; }
+  #sides button { padding:.8rem 0; font-size:1.7rem; font-weight:700; border-width:2px; }
+  #sides button span { display:block; font-size:.85rem; font-weight:400; color:var(--muted); }
+  #sides button:disabled { opacity:1; }
+  #sides button.won { border-color:var(--good); }
+  #stakes { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin:.5rem 0; }
+  #stakes button { padding:.75rem 0; }
+  #go { width:100%; padding:.9rem 0; }
+  #out { min-height:9em; margin-top:.9rem; }
+  #out .big { font-size:1.15rem; } #out .g { color:var(--good); } #out .b { color:var(--bad); }
+  #score { display:grid; grid-template-columns:1fr 1fr; text-align:center; margin-bottom:.75rem; }
+  #score span { display:block; font-size:.85rem; } #score b { font-size:1.8rem; }
+  #out table { width:100%; border-collapse:collapse; } #out td { padding:.15rem 0; } #out td:last-child { text-align:right; }
+</style>
+</head>
+<body>
+<main>
+  <h1>beat the book <a href="./">← menu</a></h1>
+  <div class="row" id="levels" style="justify-content:center"></div>
+  <p id="stats"></p>
+  <div id="play">
+    <div id="line"><span id="n"></span><span id="roll"></span></div>
+    <div id="clock"><div></div></div>
+    <div id="q"></div>
+    <div id="sides"></div>
+    <div id="stakes"></div>
+  </div>
+  <button id="go"></button>
+  <div id="out"></div>
+  <p class="muted" style="font-size:.8rem">Pick a side, then a stake, or pass. No answer in time is a pass. 8 of the 20 lines have no edge on either side.
+    EV = what your bets were worth on average. Realized = what they actually made; the gap is luck.
+    Sizing = the long-run growth your stakes earn, with perfect (Kelly) stakes as 100. Betting far too big goes negative.</p>
+</main>
+<script src="book.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const STAKES = [.01, .02, .05, .1, .2, MAX_STAKE];
+const stats = store.get("book.stats", {});
+let level = store.get("book.level", "easy"), phase = "idle", lines, i, cur, side, left, bank, evSum, mine, perfect, tally;
+if (!LEVELS[level]) level = "easy";
+const money = x => `$${x < 100 ? x.toFixed(2) : Math.round(x).toLocaleString("en-US")}`;
+const signed = x => `${x < 0 ? "−" : "+"}${pct(Math.abs(x))}`;
+const usd = x => `${x < 0 ? "−" : "+"}${money(Math.abs(x))}`;
+const cls = x => x < 0 ? "b" : "g";
+const sizing = () => perfect ? Math.round(100 * mine / perfect) : 0;
+
+function render() {
+  const s = stats[level];
+  $("levels").innerHTML = Object.keys(LEVELS).map(l => `<button class="${l === level ? "sel" : ""}">${l}</button>`).join("");
+  $("stats").textContent = `${LEVELS[level].secs}s a line · sessions ${s?.n ?? 0}` + (s ? ` · avg EV ${usd(s.ev / s.n)} · avg realized ${usd(s.real / s.n)}` : "");
+  $("play").classList.toggle("hidden", phase === "idle" || phase === "done");
+  $("go").textContent = { idle: "start", bet: "pass", shown: i === ROUNDS - 1 ? "results" : "next", done: "new session" }[phase];
+  if (phase !== "bet" && phase !== "shown") return;
+  $("n").textContent = `${i + 1}/${ROUNDS}`; $("roll").textContent = `EV ${usd(evSum)} · ${money(bank)}`;
+  $("q").textContent = cur.q;
+  $("sides").innerHTML = cur.sides.map((x, k) => `<button data-s="${k}" ${phase === "shown" ? "disabled" : ""}
+    class="${k === side ? "sel" : ""} ${phase === "shown" && cur.won === (k === 0) ? "won" : ""}"><span>${k ? "no" : "yes"}</span>${fmtA(x.a)}</button>`).join("");
+  $("stakes").innerHTML = STAKES.map(f => `<button data-f="${f}" ${phase === "shown" || side === null ? "disabled" : ""}>${pct(f)}</button>`).join("");
+}
+function clock() {
+  $("clock").firstElementChild.style.width = `${100 * Math.max(0, left) / LEVELS[level].secs}%`;
+  $("clock").classList.toggle("low", left < 5);
+}
+function start() {
+  lines = makeSession(level); i = -1; bank = 1000; evSum = mine = perfect = 0;
+  tally = { traps: 0, missed: 0, wrong: 0, big: 0, small: 0 }; next();
+}
+function next() {
+  if (++i === ROUNDS) return finish();
+  cur = lines[i]; side = null; left = LEVELS[level].secs; phase = "bet"; $("out").innerHTML = ""; clock(); render();
+}
+function settle(f, late) { // f = 0 is a pass
+  phase = "shown";
+  const [yes, shown] = cur.sim(); cur.won = yes;
+  const good = cur.best >= 0, b = cur.sides[good ? cur.best : side ?? (cur.sides[0].ev > cur.sides[1].ev ? 0 : 1)];
+  const bestG = good ? growth(b.p, b.b, b.kelly) : 0;
+  let g = 0, res = "no bet", evBet = 0, verdict;
+  if (f) {
+    const x = cur.sides[side], win = yes === (side === 0), d = bank * f * (win ? x.b : -1);
+    evBet = bank * f * x.ev; evSum += evBet; bank += d; g = growth(x.p, x.b, f); res = `<span class="${win ? "g" : "b"}">${win ? "won" : "lost"} ${money(Math.abs(d))}</span>`;
+  }
+  mine += g; perfect += bestG;
+  if (!good) { if (f) tally.traps++; verdict = f ? ["b", "no edge here: pass"] : ["g", "right to pass"]; }
+  else if (!f) { tally.missed++; verdict = ["b", `${late ? "too slow" : "missed"}: ${cur.best ? "no" : "yes"} was the bet`]; }
+  else if (side !== cur.best) { tally.wrong++; verdict = ["b", "wrong side"]; }
+  else if (g < 0) { tally.big++; verdict = ["b", "right side, far too big: this loses long-run"]; }
+  else if (f > 1.5 * b.kelly) { tally.big++; verdict = ["b", "right side, too big"]; }
+  else if (f < .5 * b.kelly) { tally.small++; verdict = ["b", "right side, too small"]; }
+  else verdict = ["g", "good bet"];
+  const name = cur.sides.indexOf(b) ? "no" : "yes", fair = toAmerican(1 / b.p - 1);
+  $("out").innerHTML = `<div class="big ${verdict[0]}">${verdict[1]}</div><table>
+    <tr><td class="muted">result</td><td>${shown} · ${res}</td></tr>
+    <tr><td class="muted">chance of yes</td><td>${cur.why} = ${pct(cur.p)}</td></tr>
+    <tr><td class="muted">${name}: fair vs book</td><td>${fmtA(fair)} vs ${fmtA(b.a)}</td></tr>
+    <tr><td class="muted">${name}: edge</td><td>${signed(b.ev)}</td></tr>
+    ${f ? `<tr><td class="muted">EV of your bet</td><td class="${cls(evBet)}">${usd(evBet)}</td></tr>` : ""}
+    <tr><td class="muted">best stake</td><td>${good ? pct(b.kelly) : "0%"}${f ? ` · you ${pct(f)}` : ""}</td></tr></table>`;
+  render();
+}
+function finish() {
+  phase = "done";
+  const s = stats[level] ?? { n: 0, ev: 0, real: 0 }, real = bank - 1000;
+  stats[level] = { n: s.n + 1, ev: s.ev + evSum, real: s.real + real }; store.set("book.stats", stats);
+  $("out").innerHTML = `<div id="score"><div><span class="muted">EV</span><b class="${cls(evSum)}">${usd(evSum)}</b></div>
+    <div><span class="muted">realized</span><b class="${cls(real)}">${usd(real)}</b></div></div><table>
+    <tr><td class="muted">luck</td><td>${usd(real - evSum)}</td></tr>
+    <tr><td class="muted">sizing</td><td>${sizing()} / 100</td></tr>${[
+    ["bet with no edge", tally.traps, TRAPS], ["good bet missed", tally.missed, ROUNDS - TRAPS], ["wrong side", tally.wrong, ROUNDS - TRAPS],
+    ["too big", tally.big, ROUNDS - TRAPS], ["too small", tally.small, ROUNDS - TRAPS]]
+    .map(([k, n, of]) => `<tr><td class="muted">${k}</td><td>${n} of ${of}</td></tr>`).join("")}</table>`;
+  render();
+}
+$("levels").onclick = e => {
+  if (e.target.tagName !== "BUTTON") return;
+  level = e.target.textContent; store.set("book.level", level); phase = "idle"; $("out").innerHTML = ""; render();
+};
+$("sides").onclick = e => { const b = e.target.closest("button"); if (b && phase === "bet") { side = +b.dataset.s; render(); } };
+$("stakes").onclick = e => { if (e.target.dataset.f && phase === "bet" && side !== null) settle(+e.target.dataset.f); };
+$("go").onclick = () => phase === "bet" ? (side = null, settle(0)) : phase === "shown" ? next() : start();
+// Capped steps, so a locked phone pauses the clock instead of burning lines.
+let last = Date.now();
+setInterval(() => {
+  const now = Date.now(), dt = Math.min(now - last, 250) / 1000; last = now;
+  if (phase !== "bet") return;
+  left -= dt; clock();
+  if (left <= 0) { side = null; settle(0, true); }
+}, 100);
+render();
+</script>
+</body>
+</html>
