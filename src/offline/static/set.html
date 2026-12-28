@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>set</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#1a1b26" />
+<link rel="stylesheet" href="style.css" />
+<style>
+  #table { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin:.5rem 0; }
+  #table button { height:5.2rem; padding:.3rem; display:flex; justify-content:center; align-items:center; gap:4px; border-width:2px; }
+  #table button.sel { border-color:var(--fg); background:#2f344d; }
+  #table button.hint { border-color:var(--warn); }
+  #table svg { height:3.6rem; width:auto; pointer-events:none; }
+  #bar { display:flex; justify-content:space-between; align-items:center; min-height:3em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>set <a href="./">← menu</a></h1>
+  <div id="shell"></div>
+  <p class="muted" style="font-size:.8rem">Three cards where number, colour, shape and fill are each all the same or all different. If the table has no set, three more are dealt. Clears using a hint don't count toward your best.</p>
+</main>
+<script src="gen.js"></script>
+<script src="puzzle.js"></script>
+<script>
+const COLOURS = ["#f7768e", "#9ece6a", "#bb9af7"], ATTRS = ["number", "colour", "shape", "fill"];
+const SHAPES = [
+  '<rect x="3" y="3" width="24" height="54" rx="12"',
+  '<path d="M15 2 L28 30 L15 58 L2 30 Z"',
+  '<path d="M8 4 C18 0 28 8 24 22 C21 32 22 36 26 46 C29 55 20 60 12 56 C2 52 4 42 7 34 C10 25 5 22 3 15 C2 9 4 6 8 4 Z"',
+];
+function face(c) {
+  const [num, col, shape, fill] = setDigits(c);
+  const f = [COLOURS[col], "none", `url(#s${col})`][fill];
+  return `<svg viewBox="0 0 30 60">${SHAPES[shape]} fill="${f}" stroke="${COLOURS[col]}" stroke-width="2.5"/></svg>`.repeat(num + 1);
+}
+const label = c => { const [n, k, s, f] = setDigits(c);
+  return `${n + 1} ${["red", "green", "purple"][k]} ${["solid", "open", "striped"][f]} ${["oval", "diamond", "squiggle"][s]}`; };
+document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${COLOURS.map((c, i) =>
+  `<pattern id="s${i}" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="2" fill="${c}"/></pattern>`).join("")}</defs></svg>`);
+
+function mount(el, board, cb) {
+  const deck = board.deck.slice(), table = deck.splice(0, board.size);
+  let sel = [], hint = [], hints = 0, sets = 0, note = "", done = false;
+  el.innerHTML = `<div id="bar"><span class="muted" id="note"></span><button id="hint">hint</button></div><div id="table"></div>`;
+  const $ = id => document.getElementById(id);
+  // Deal until there's a set; with the deck empty and none left, the game is over.
+  function settle() {
+    while (!findSet(table)) {
+      if (!deck.length) { done = true; break; }
+      table.push(...deck.splice(0, 3)); note = "no set, dealt 3 more";
+    }
+  }
+  function render() {
+    $("table").innerHTML = table.map(c =>
+      `<button data-c="${c}" aria-label="${label(c)}" class="${sel.includes(c) ? "sel" : hint.includes(c) ? "hint" : ""}">${face(c)}</button>`).join("");
+    $("note").textContent = `${sets} sets · ${deck.length} in deck${done ? " · no sets left" : ""}${note ? ` · ${note}` : ""}`;
+    $("hint").disabled = done || hint.length === 3;
+  }
+  $("table").onclick = e => {
+    const b = e.target.closest("button"); if (!b || done) return;
+    const c = +b.dataset.c; note = "";
+    sel = sel.includes(c) ? sel.filter(x => x !== c) : [...sel, c];
+    if (sel.length === 3) {
+      const bad = setBad(sel);
+      if (bad.length) note = `not a set: ${bad.map(i => ATTRS[i]).join(", ")}`;
+      else {
+        sets++; hint = [];
+        for (const x of sel) {
+          const i = table.indexOf(x);
+          if (table.length <= board.size && deck.length) table[i] = deck.shift(); else table.splice(i, 1);
+        }
+        settle();
+        if (done) hints ? cb.onGiveUp(`cleared with ${hints} hint${hints > 1 ? "s" : ""}`) : cb.onSolved();
+      }
+      sel = [];
+    }
+    render();
+  };
+  // Each press lights one more card of the same set.
+  $("hint").onclick = () => { hints++; hint = findSet(table).slice(0, hint.length + 1); render(); };
+  settle(); render();
+}
+puzzle({ id: "set", levels: { "27 cards": 27, "81 cards": 81 }, level: "81 cards", make: genSet, mount });
+</script>
+</body>
+</html>

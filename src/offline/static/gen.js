@@ -121,3 +121,14 @@ function genUnlock(level) {
   const c = cands.find(c => ulSearch(n, c.edges, UL_MAX_SOLUTIONS + 1, UL_BUDGET).found <= UL_MAX_SOLUTIONS) || cands[0];
   return { n, edges: [...c.edges].map(e => [Math.floor(e / 100), e % 100]), _witness: c.seq };
 }
+
+// ── set: card 0-80, base-3 digits = [number, colour, shape, fill]; cards 0-26 are all solid ──
+const setDigits = c => [c % 3, Math.floor(c / 3) % 3, Math.floor(c / 9) % 3, Math.floor(c / 27)];
+// Attributes that are neither all the same nor all different (their digits don't sum to 0 mod 3).
+const setBad = cards => [0, 1, 2, 3].filter(i => cards.reduce((s, c) => s + setDigits(c)[i], 0) % 3);
+function findSet(t) {
+  for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) for (let k = j + 1; k < t.length; k++)
+    if (!setBad([t[i], t[j], t[k]]).length) return [t[i], t[j], t[k]];
+  return null;
+}
+const genSet = cards => ({ deck: shuffled(Array.from({ length: cards }, (_, i) => i)), size: cards === 81 ? 12 : 9 });
