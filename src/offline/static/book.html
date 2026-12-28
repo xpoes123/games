@@ -44,7 +44,7 @@
   </div>
   <button id="go"></button>
   <div id="out"></div>
-  <p class="muted" style="font-size:.8rem">Pick a side, then a stake, or pass. No answer in time is a pass. 4 of the 10 lines have no edge on either side.
+  <p class="muted" style="font-size:.8rem">Pick a side, then a stake, or pass. No answer in time is a pass. Each line has a 40% chance of no edge on either side.
     EV = what your bets were worth on average. Realized = what they actually made; the gap is luck.
     Sizing = the long-run growth your stakes earn, with perfect (Kelly) stakes as 100. Betting far too big goes negative.</p>
 </main>
@@ -120,14 +120,14 @@ function settle(f, late) { // f = 0 is a pass
 }
 function finish() {
   phase = "done";
-  const s = stats[level] ?? { n: 0, ev: 0, real: 0 }, real = bank - 1000;
+  const s = stats[level] ?? { n: 0, ev: 0, real: 0 }, real = bank - 1000, traps = lines.filter(l => l.best < 0).length;
   stats[level] = { n: s.n + 1, ev: s.ev + evSum, real: s.real + real }; store.set("book.stats", stats);
   $("out").innerHTML = `<div id="score"><div><span class="muted">EV</span><b class="${cls(evSum)}">${usd(evSum)}</b></div>
     <div><span class="muted">realized</span><b class="${cls(real)}">${usd(real)}</b></div></div><table>
     <tr><td class="muted">luck</td><td>${usd(real - evSum)}</td></tr>
     <tr><td class="muted">sizing</td><td>${sizing()} / 100</td></tr>${[
-    ["bet with no edge", tally.traps, TRAPS], ["good bet missed", tally.missed, ROUNDS - TRAPS], ["wrong side", tally.wrong, ROUNDS - TRAPS],
-    ["too big", tally.big, ROUNDS - TRAPS], ["too small", tally.small, ROUNDS - TRAPS]]
+    ["bet with no edge", tally.traps, traps], ["good bet missed", tally.missed, ROUNDS - traps], ["wrong side", tally.wrong, ROUNDS - traps],
+    ["too big", tally.big, ROUNDS - traps], ["too small", tally.small, ROUNDS - traps]]
     .map(([k, n, of]) => `<tr><td class="muted">${k}</td><td>${n} of ${of}</td></tr>`).join("")}</table>`;
   render();
 }

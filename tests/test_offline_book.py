@@ -26,8 +26,10 @@ def test_probabilities_and_lines():
                                     capture_output=True, check=True, timeout=60).stdout)
     for q, p, freq, n in out["props"]:
         assert abs(freq - p) < 5.5 * (p * (1 - p) / n) ** 0.5, (q, p, freq)
+    traps = [sum(x["best"] < 0 for x in session) for _, session in out["lines"]]
+    assert abs(sum(traps) / (10 * len(traps)) - 0.4) < 0.08 and len(set(traps)) > 3  # ~40%, and it varies
     for (lo, hi), session in out["lines"]:
-        assert sum(x["best"] < 0 for x in session) == 4 and len(session) == 10
+        assert len(session) == 10
         for x in session:
             evs = []
             for s in x["sides"]:  # recompute from the posted odds

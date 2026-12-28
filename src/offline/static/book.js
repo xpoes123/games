@@ -80,9 +80,6 @@ function makeLine(good, [lo, hi]) {
     return { ...pr, sides, best: good ? top : -1 };
   }
 }
-const ROUNDS = 10, TRAPS = 4;
-function makeSession(level) {
-  const kinds = Array.from({ length: ROUNDS }, (_, i) => i >= TRAPS);
-  for (let i = ROUNDS - 1; i > 0; i--) { const j = rnd(i + 1); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
-  return kinds.map(g => makeLine(g, LEVELS[level].edge));
-}
+const ROUNDS = 10, TRAP_CHANCE = .4;
+// Every line rolls independently: a fixed number of no-edge lines could be counted down.
+const makeSession = level => Array.from({ length: ROUNDS }, () => makeLine(Math.random() >= TRAP_CHANCE, LEVELS[level].edge));
