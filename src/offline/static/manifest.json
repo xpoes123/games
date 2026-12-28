@@ -2,7 +2,7 @@
   "name": "games offline",
   "short_name": "games",
   "start_url": "/offline/",
-  "scope": "/offline/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#1a1b26",
   "theme_color": "#1a1b26",

@@ -1,6 +1,6 @@
 // Stale-while-revalidate: serve from cache instantly (subway), refresh in the
 // background when online so deploys land on the next open without a version bump.
-const CACHE = "offline-v9";
+const CACHE = "offline-v10";
 const FILES = ["./", "index.html", "style.css", "zetamac.html", "math24.html", "quant.html", "market.html", "pad.js", "orbit.html", "mines.html",
                "countdown.html", "evens.html", "set.html", "unlock.html", "gen.js", "puzzle.js", "evens_board.js", "unlock_board.js",
                "manifest.json", "icon-180.png", "icon-512.png"];
@@ -11,7 +11,7 @@ self.addEventListener("install", e => {
 
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k.startsWith("offline-") && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from src import auth, store
@@ -75,12 +75,17 @@ LANDING_HTML = """<!doctype html>
     li .blurb { color: var(--muted); font-size: 0.85rem; margin-top: 0.25rem; }
     #auth { text-align: right; min-height: 1.4em; color: var(--muted); }
     #auth a { color: var(--accent); }
+    #nosignal { display: none; color: var(--muted); }
+    .nosignal #nosignal { display: block; }
+    .nosignal .offline { order: -1; }
+    .nosignal li:not(.offline) { opacity: .35; pointer-events: none; }
   </style>
 </head>
 <body>
   <main>
     <div id="auth"></div>
     <h1>games</h1>
+    <p id="nosignal">no signal: only the offline games work</p>
     <ul>
       <li><a href="/evens/">
         <div class="name">evens</div>
@@ -118,13 +123,19 @@ LANDING_HTML = """<!doctype html>
         <div class="name">zetamac race</div>
         <div class="blurb">90s head-to-head arithmetic speed drill</div>
       </a></li>
-      <li><a href="/offline/">
+      <li class="offline"><a href="/offline/">
         <div class="name">offline (subway mode)</div>
         <div class="blurb">solo puzzles, drills and market games; add to home screen, works with no signal</div>
       </a></li>
     </ul>
   </main>
   <script>
+    const signal = on => document.body.classList.toggle("nosignal", !on);
+    addEventListener("online", () => signal(true));
+    addEventListener("offline", () => signal(false));
+    signal(navigator.onLine);
+    if ("serviceWorker" in navigator) for (const sw of ["/sw.js", "/offline/sw.js"])
+      navigator.serviceWorker.register(sw).catch(e => console.warn("offline cache failed", sw, e));
     fetch("/auth/me").then(r => r.json()).then(m => {
       const el = document.getElementById("auth");
       if (m.authenticated) el.innerHTML = m.user.username + ' · <a href="/auth/logout">logout</a>';
@@ -134,6 +145,30 @@ LANDING_HTML = """<!doctype html>
 </body>
 </html>
 """
+
+
+# Root-scope worker: only the home page is cached. /offline/ has its own worker, and the
+# online games need the server anyway, so everything else goes straight to the network.
+HOME_SW = """const CACHE = "home";
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.add("/")).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", e => {
+  if (e.request.mode !== "navigate" || new URL(e.request.url).pathname !== "/") return;
+  const net = fetch(e.request).then(async r => {
+    if (r.ok) await (await caches.open(CACHE)).put("/", r.clone());
+    return r;
+  });
+  e.waitUntil(net.catch(() => {}));
+  e.respondWith(caches.open(CACHE).then(c => c.match("/")).then(hit => hit || net));
+});
+"""
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def home_sw() -> Response:
+    return Response(HOME_SW, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")
